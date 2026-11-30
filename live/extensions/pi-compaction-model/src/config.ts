@@ -68,11 +68,13 @@ export function loadConfig(
   return resolveConfig(settings.getGlobalSettings(), (message) => warn(ctx, message));
 }
 
-/** Match Pi's telemetry gate for provider app-attribution headers. */
 export function isInstallTelemetryEnabled(
-  settings: { getEnableInstallTelemetry(): boolean },
+  settings: object,
   telemetryEnv: string | undefined = process.env.PI_TELEMETRY,
 ): boolean {
-  if (telemetryEnv === undefined) return settings.getEnableInstallTelemetry();
+  if (!("getEnableInstallTelemetry" in settings) || typeof settings.getEnableInstallTelemetry !== "function") {
+    return false;
+  }
+  if (telemetryEnv === undefined) return settings.getEnableInstallTelemetry() === true;
   return ["1", "true", "yes"].includes(telemetryEnv.toLowerCase());
 }
