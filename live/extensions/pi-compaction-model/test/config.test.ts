@@ -61,6 +61,11 @@ describe("isInstallTelemetryEnabled", () => {
     expect(isInstallTelemetryEnabled(settings(false))).toBe(false);
   });
 
+  test("does not inject legacy attribution when Pi has no install telemetry setting", () => {
+    expect(isInstallTelemetryEnabled({})).toBe(false);
+    expect(isInstallTelemetryEnabled({}, "1")).toBe(false);
+  });
+
   test("recognizes truthy PI_TELEMETRY values", () => {
     for (const value of ["1", "true", "TRUE", "yes", "Yes"]) {
       expect(isInstallTelemetryEnabled(settings(false), value)).toBe(true);
