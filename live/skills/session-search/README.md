@@ -56,7 +56,7 @@ python3 ~/.pi/agent/skills/session-search/scripts/session_recall.py find --help
 python3 ~/.pi/agent/skills/session-search/scripts/session_recall.py recall --help
 ```
 
-Run these examples from the project directory whose sessions you want to search, using the installed script's absolute path. Do not change into the skill directory to run it: the default project filter uses your current working directory, not the script's location. Use `--cwd /path/to/project` to select another project explicitly.
+Run these examples from the project directory whose sessions you want to search, using the installed script's absolute path. Do not change into the skill directory to run it: the default project filter uses your current working directory, not the script's location. Use `--cwd /path/to/project` to select another project explicitly. On Windows, run the scripts with `py` or `python` instead of `python3`, depending on how Python 3 is installed.
 
 ```bash
 # Count matching events in sessions for the current project (safe default)

@@ -71,9 +71,9 @@ perform any changes and merges. See the [review policy](.github/PULLFROG.md).
 
 ## Verification entry points
 
-Use the smallest relevant set of checks. For prose-only changes, review examples, relative links, and consistency with the source; do not make model calls just to validate wording. Run the skill metadata check for `SKILL.md` changes. For behavior changes, add a regression test and run the affected resource's offline suite. Pi Subagent and Pi Jev changes belong in their independent repositories; use the verification instructions there.
+Use the smallest relevant set of checks. For prose-only changes, review examples, relative links, and consistency with the source; do not make model calls just to validate wording. Run the skill metadata check for `SKILL.md` changes. For behavior changes, add a regression test and run the affected resource's offline suite. Pi Subagent changes belong in its independent repository; use the verification instructions there.
 
-The commands below match the relevant `live-validation` entry points. Python checks need Python 3.10+; CI also runs the session-search suite on the latest stable Python. JavaScript checks use Node.js 22.22+ unless noted. Install development dependencies only when needed; those installation commands may access package registries.
+The commands below match the relevant `live-validation` entry points. Python checks need Python 3.10+; CI also runs the session-search suite on the latest stable Python. Install development dependencies only when needed; those installation commands may access package registries.
 
 | Changed area | Working directory | Setup | Offline verification |
 | --- | --- | --- | --- |
@@ -82,7 +82,7 @@ The commands below match the relevant `live-validation` entry points. Python che
 | Session search / recall | `live/skills/session-search` | None | `python3 -B -m unittest discover -s tests -v` |
 | Compaction model extension | `live/extensions/pi-compaction-model` | Bun version from `packageManager` in `package.json`; `bun install --frozen-lockfile` | `bun run check` |
 
-For moved resources, contribute and verify in [Pi Subagent](https://github.com/MDGChamomile/pi-subagent/blob/main/CONTRIBUTING.md) or [Pi Jev](https://github.com/MDGChamomile/pi-jev/blob/main/CONTRIBUTING.md). Their runtime sources, companion skills, test dependencies, and release workflows are no longer maintained in this kit.
+For Pi Subagent, contribute and verify in [its repository](https://github.com/MDGChamomile/pi-subagent/blob/main/CONTRIBUTING.md); its runtime source, companion skill, test dependencies, and release workflow are no longer maintained in this kit. [Pi Jev](https://github.com/MDGChamomile/pi-jev) is discontinued and does not accept changes.
 
 The frontmatter check verifies opening/closing delimiters and non-empty required fields inside them. The same command checks relative Markdown links in every Markdown file under `live/` (excluding installed `node_modules`), in the maintained root and GitHub documents selected by the [validator](.github/scripts/validate_skills.py); it is not a complete YAML schema validator or a general Markdown linter.
 

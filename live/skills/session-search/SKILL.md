@@ -29,7 +29,7 @@ See [time ranges](README.md#time-ranges).
 
 ## Find-then-recall workflow
 
-1. Translate the natural-language topic into two to eight meaningful literal terms. Prefer distinctive words or short phrases, including Unicode and Korean terms; do not pass the whole question as one exact phrase.
+1. Translate the natural-language topic into two to eight meaningful literal terms. Prefer distinctive words or short phrases, including non-English terms in the user's language; do not pass the whole question as one exact phrase.
 2. Run `session_recall.py find` first. Repeated terms are alternatives used to rank matching sessions. Keep the default current-project scope unless the user explicitly requests another scope.
 3. Treat the returned candidate ranks and match counts only as a local relevance ordering. Do not infer an outcome from them. If storage errors, `INTERNAL_ERROR`, or `unreadable_file` warnings are reported, explain in the user's language: "I could not read the session files, so I cannot verify this." Do not describe this as no prior discussion. Even a successful empty result does not prove historical absence: foreign or unknown-project files remain undisclosed in the default scope.
 4. Before running `session_recall.py recall`, obtain the evidence consent described below. Recall the minimum candidate ranks needed to answer the question.
