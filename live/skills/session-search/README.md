@@ -76,6 +76,12 @@ Use `--option=value` for dash-prefixed strings, for example `--query=-inf`,
 quoting a separate value does not change argument parsing. `--days` accepts
 only finite, non-negative numbers, including when supplied with `=`.
 
+A failure is reported as one path-free JSON error with exit code 2:
+`INVALID_ARGUMENT` for a rejected option, `SESSION_STORAGE_UNAVAILABLE` when
+session storage could not be read, and, for recall, `CANDIDATE_NOT_FOUND` when
+the selected candidate is unavailable. `INTERNAL_ERROR` reports an unexpected
+failure in the helper itself; it says nothing about the session history.
+
 ### Time ranges
 
 Aggregate, batch, `find`, and `recall` accept optional `--since` (inclusive) and

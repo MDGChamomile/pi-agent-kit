@@ -423,36 +423,40 @@ def aggregate_filters(args: argparse.Namespace) -> list[EventFilters]:
     if not raw_filters:
         return [EventFilters.from_args(args)]
     if len(raw_filters) > MAX_BATCH_FILTERS:
-        raise ValueError("too many batch filters")
+        raise session_common.InvalidArgumentError("too many batch filters")
     if args.include_evidence or args.query or args.role or args.tool or args.skill or args.error:
-        raise ValueError("batch filters cannot mix with evidence or individual filters")
+        raise session_common.InvalidArgumentError("batch filters cannot mix with evidence or individual filters")
 
     def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError("duplicate filter key")
+                raise session_common.InvalidArgumentError("duplicate filter key")
             result[key] = value
         return result
 
     filters: list[EventFilters] = []
     for raw in raw_filters:
         if len(raw) > MAX_BATCH_FILTER_CHARS:
-            raise ValueError("batch filter is too long")
+            raise session_common.InvalidArgumentError("batch filter is too long")
         try:
             value = json.loads(raw, object_pairs_hook=unique_object)
         except RecursionError as error:
-            raise ValueError("filter nesting is too deep") from error
+            raise session_common.InvalidArgumentError("filter nesting is too deep") from error
+        except session_common.InvalidArgumentError:
+            raise
+        except ValueError as error:
+            raise session_common.InvalidArgumentError("batch filter is not valid JSON") from error
         if not isinstance(value, dict) or value.keys() - {"query", "role", "tool", "skill", "error"}:
-            raise ValueError("invalid filter object")
+            raise session_common.InvalidArgumentError("invalid filter object")
         if not isinstance(value.get("error", False), bool):
-            raise ValueError("invalid error filter")
+            raise session_common.InvalidArgumentError("invalid error filter")
         for key in ("query", "role", "tool", "skill"):
             items = value.get(key, [])
             if not isinstance(items, list) or len(items) > MAX_BATCH_FILTER_VALUES or any(
                 not isinstance(item, str) or len(item) > MAX_BATCH_FILTER_VALUE_CHARS for item in items
             ):
-                raise ValueError("invalid filter values")
+                raise session_common.InvalidArgumentError("invalid filter values")
         filters.append(EventFilters.from_values(
             value.get("query", []), value.get("role", []), value.get("tool", []), value.get("skill", []),
             value.get("error", False),
@@ -594,10 +598,10 @@ def _aggregate_output(
 def aggregate(args: argparse.Namespace, now: datetime | None = None) -> dict[str, Any]:
     time_range = session_common.time_range_for_args(args, now)
     if args.limit < 0:
-        raise ValueError("--limit must be non-negative")
+        raise session_common.InvalidArgumentError("--limit must be non-negative")
     filters = aggregate_filters(args)
     paths = session_common.discover_session_files(args.sessions_root)
-    target_cwd = session_common.normalized_path(args.cwd)
+    target_cwd = session_common.argument_path(args.cwd)
     file_exclusions = session_common.CurrentSessionExclusion(args.include_current)
 
     warnings = session_common.WarningCollector()
@@ -660,7 +664,7 @@ def aggregate(args: argparse.Namespace, now: datetime | None = None) -> dict[str
                 aggregation.mark_branch(file.path, lambda _entry_id: None)
 
     if counters.files_attempted and not counters.readable_headers:
-        raise RuntimeError("all candidate session files were unreadable or invalid")
+        raise session_common.SessionStorageError("all candidate session files were unreadable or invalid")
 
     scan = {
         "files_discovered": len(paths),
@@ -678,10 +682,12 @@ def main(argv: Iterable[str] | None = None) -> int:
     try:
         args = parser.parse_args(argv)
         output = aggregate(args)
-    except (session_common.InvalidArgumentError, ValueError):
+    except session_common.InvalidArgumentError:
         return session_common.emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
-    except (OSError, RuntimeError):
+    except (session_common.SessionStorageError, OSError):
         return session_common.emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
+    except Exception:
+        return session_common.emit_internal_error()
     session_common.emit_json(output)
     return 0
 

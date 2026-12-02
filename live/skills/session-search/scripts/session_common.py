@@ -38,6 +38,14 @@ MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+class InvalidArgumentError(ValueError):
+    pass
+
+
+class SessionStorageError(RuntimeError):
+    pass
+
+
 def pi_environment_path(value: str) -> Path:
     """Expand only Pi's own-home tilde forms, never another user's home."""
     if value == "~":
@@ -78,7 +86,18 @@ def format_timestamp(value: datetime | None) -> str | None:
 
 
 def normalized_path(value: str | Path) -> str:
-    return str(Path(value).expanduser().resolve(strict=False))
+    try:
+        return str(Path(value).expanduser().resolve(strict=False))
+    except RuntimeError as error:  # Symlink loops before Python 3.13.
+        raise SessionStorageError("path could not be resolved") from error
+
+
+def argument_path(value: str | Path) -> str:
+    """Normalize a path option; a malformed value is an argument error, not a storage error."""
+    try:
+        return normalized_path(value)
+    except ValueError as error:
+        raise InvalidArgumentError("path option is invalid") from error
 
 
 def recorded_cwd(value: Any) -> str | None:
@@ -303,10 +322,6 @@ def scan_session(
     return scan
 
 
-class InvalidArgumentError(Exception):
-    pass
-
-
 class SessionArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         raise InvalidArgumentError(message)
@@ -346,9 +361,12 @@ def discover_session_files(
     root: Path, on_outside: Callable[[Path], None] | None = None,
 ) -> list[SessionFile]:
     """Fail visibly on traversal errors; keep only files that resolve inside the root."""
-    root = root.expanduser()
+    try:
+        root = root.expanduser()
+    except RuntimeError as error:
+        raise SessionStorageError("session root is unavailable") from error
     if not root.is_dir():
-        raise RuntimeError("session root is unavailable")
+        raise SessionStorageError("session root is unavailable")
     allowed = normalized_path(root)
     paths: dict[str, SessionFile] = {}
 
@@ -376,11 +394,11 @@ def cutoff_for_days(
     if days is None:
         return None
     if not math.isfinite(days) or days < 0:
-        raise ValueError("--days must be a finite non-negative number")
+        raise InvalidArgumentError("--days must be a finite non-negative number")
     try:
         return as_utc(now or datetime.now(timezone.utc)) - timedelta(days=days)
     except OverflowError as error:
-        raise ValueError("--days exceeds the supported date range") from error
+        raise InvalidArgumentError("--days exceeds the supported date range") from error
 
 
 def add_time_arguments(parser: argparse.ArgumentParser) -> None:
@@ -398,12 +416,12 @@ def parse_time_boundary(value: str) -> datetime:
         r"(?:\.([0-9]{1,6}))?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value,
     )
     if match is None:
-        raise ValueError("time boundary is invalid")
+        raise InvalidArgumentError("time boundary is invalid")
     # Python 3.10 fromisoformat accepts only 3 or 6 fractional digits.
     seconds, fraction, offset = match.groups()
     parsed = parse_timestamp(f"{seconds}.{(fraction or '').ljust(6, '0')}{offset}")
     if parsed is None:
-        raise ValueError("time boundary is invalid")
+        raise InvalidArgumentError("time boundary is invalid")
     return parsed
 
 
@@ -438,11 +456,11 @@ class TimeRange:
 
 def time_range_for_args(args: argparse.Namespace, now: datetime | None = None) -> TimeRange:
     if args.days is not None and (args.since is not None or args.until is not None):
-        raise ValueError("relative and absolute time bounds cannot be combined")
+        raise InvalidArgumentError("relative and absolute time bounds cannot be combined")
     since = parse_time_boundary(args.since) if args.since is not None else cutoff_for_days(args.days, now)
     until = parse_time_boundary(args.until) if args.until is not None else None
     if since is not None and until is not None and since >= until:
-        raise ValueError("time range is empty or reversed")
+        raise InvalidArgumentError("time range is empty or reversed")
     return TimeRange(since, until)
 
 
@@ -461,3 +479,8 @@ def emit_error(code: str, message: str) -> int:
     }
     emit_json(output)
     return 2
+
+
+def emit_internal_error() -> int:
+    # Never echo an unexpected exception: its message can contain local paths.
+    return emit_error("INTERNAL_ERROR", "The session helper failed unexpectedly.")
