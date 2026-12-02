@@ -49,7 +49,7 @@ class CandidateNotFoundError(Exception):
     pass
 
 
-class RecallReadError(RuntimeError):
+class RecallReadError(session_common.SessionStorageError):
     """Disclosed read failures prevent verifying an empty recall."""
 
 
@@ -59,12 +59,12 @@ def normalize_terms(values: Iterable[str]) -> tuple[str, ...]:
     for value in values:
         normalized = value.strip().casefold()
         if len(normalized) < MIN_TERM_CHARS or len(normalized) > MAX_TERM_CHARS:
-            raise ValueError("recall terms have invalid lengths")
+            raise session_common.InvalidArgumentError("recall terms have invalid lengths")
         if normalized not in seen:
             seen.add(normalized)
             terms.append(normalized)
     if not terms or len(terms) > MAX_TERMS:
-        raise ValueError("recall requires a bounded number of terms")
+        raise session_common.InvalidArgumentError("recall requires a bounded number of terms")
     return tuple(terms)
 
 
@@ -108,7 +108,6 @@ def recall_text(entry: dict[str, Any]) -> RecallMessage | None:
     role = message.get("role")
     if not isinstance(role, str) or role not in {"user", "assistant"}:
         return None
-    # text_content deliberately ignores thinking and tool-call blocks.
     text = session_common.text_content(message.get("content"))
     if not text:
         return None
@@ -133,7 +132,6 @@ def retain_recall_entry(entry: dict[str, Any]) -> dict[str, Any]:
         role = message.get("role")
         retained["message"] = {"role": role}
         if role in ("user", "assistant"):
-            # Preserve the full searchable text; output limits apply later.
             retained["message"]["content"] = session_common.text_content(message.get("content"))
     return retained
 
@@ -202,12 +200,9 @@ def candidate_for_messages(
     time_range: session_common.TimeRange,
     *,
     fingerprint: bool = True,
-) -> tuple[Candidate | None, list[RecallMessage]]:
-    """Return the candidate (None without a match) and the messages inside time_range.
-
-    Find omits the fingerprint; recall needs it to detect a changed candidate.
-    """
-    eligible: list[RecallMessage] = []
+    eligible: list[RecallMessage] | None = None,
+) -> Candidate | None:
+    """Score a session, optionally collecting in-range messages for recall windows."""
     matched_terms: set[str] = set()
     matching_messages = 0
     latest_match = session_common.MIN_UTC_DATETIME
@@ -215,7 +210,8 @@ def candidate_for_messages(
         timestamp = message.timestamp
         if not time_range.contains(timestamp):
             continue
-        eligible.append(message)
+        if eligible is not None:
+            eligible.append(message)
         present = matching_terms(message.text, terms)
         if not present:
             continue
@@ -224,14 +220,14 @@ def candidate_for_messages(
         if timestamp is not None and timestamp > latest_match:
             latest_match = timestamp
     if not matching_messages:
-        return None, eligible
+        return None
     return Candidate(
         path,
         matching_messages,
         len(matched_terms),
         latest_match,
         message_fingerprint(messages) if fingerprint else "",
-    ), eligible
+    )
 
 
 def scan_candidates(
@@ -242,7 +238,7 @@ def scan_candidates(
 ) -> tuple[list[Candidate], dict[str, int], session_common.WarningCollector]:
     warnings = session_common.WarningCollector()
     paths = permitted_files(args.sessions_root, warnings)
-    target_cwd = session_common.normalized_path(args.cwd)
+    target_cwd = session_common.argument_path(args.cwd)
     file_exclusions = session_common.CurrentSessionExclusion(args.include_current)
     candidates: list[Candidate] = []
     files_selected = 0
@@ -257,7 +253,7 @@ def scan_candidates(
         messages, scanned = loaded
         files_selected += 1
         scanned_entries += scanned
-        candidate, _eligible = candidate_for_messages(
+        candidate = candidate_for_messages(
             path, messages, terms, time_range, fingerprint=fingerprints,
         )
         if candidate is not None:
@@ -411,7 +407,7 @@ def scope_view(args: argparse.Namespace, time_range: session_common.TimeRange) -
 def find_output(args: argparse.Namespace, now: datetime | None = None) -> dict[str, Any]:
     terms = normalize_terms(args.term)
     if args.limit < 1 or args.limit > MAX_CANDIDATE_LIMIT:
-        raise ValueError("candidate limit is invalid")
+        raise session_common.InvalidArgumentError("candidate limit is invalid")
     time_range = session_common.time_range_for_args(args, now)
     candidates, summary, warnings = scan_candidates(args, terms, time_range, fingerprints=False)
     returned = candidates[:args.limit]
@@ -453,8 +449,8 @@ def continuation_scope(
     current = os.environ.get("PI_SESSION_FILE")
     return continuation_digest({
         **time_range.view(),
-        "root": session_common.normalized_path(args.sessions_root),
-        "cwd": None if args.all_projects else session_common.normalized_path(args.cwd),
+        "root": session_common.argument_path(args.sessions_root),
+        "cwd": None if args.all_projects else session_common.argument_path(args.cwd),
         "all_projects": args.all_projects,
         "include_current": args.include_current,
         "excluded_current": session_common.normalized_path(current)
@@ -497,7 +493,7 @@ def decode_continuation(token: str) -> tuple[datetime, str, str, int]:
             raise ValueError
         return reference_time, scope, candidate, offset
     except (ValueError, TypeError, UnicodeError, binascii.Error, RecursionError) as error:
-        raise ValueError("continuation is invalid") from error
+        raise session_common.InvalidArgumentError("continuation is invalid") from error
 
 
 def select_candidate(
@@ -519,7 +515,7 @@ def select_candidate(
 def recall_output(args: argparse.Namespace, now: datetime | None = None) -> dict[str, Any]:
     terms = normalize_terms(args.term)
     if args.candidate_rank < 1 or args.candidate_rank > MAX_CANDIDATE_LIMIT:
-        raise ValueError("candidate rank is invalid")
+        raise session_common.InvalidArgumentError("candidate rank is invalid")
     reference_time = session_common.as_utc(now or datetime.now(timezone.utc))
     window_start = 0
     expected_candidate = None
@@ -529,20 +525,21 @@ def recall_output(args: argparse.Namespace, now: datetime | None = None) -> dict
     time_range = session_common.time_range_for_args(args, reference_time)
     scope = continuation_scope(args, terms, reference_time, time_range)
     if expected_scope is not None and scope != expected_scope:
-        raise ValueError("continuation scope changed")
+        raise session_common.InvalidArgumentError("continuation scope changed")
     candidates, scan_summary, warnings = scan_candidates(args, terms, time_range)
     selected_rank, candidate = select_candidate(candidates, args.candidate_rank, scope, expected_candidate)
     loaded = read_active_messages(
         candidate.path,
-        session_common.normalized_path(args.cwd),
+        session_common.argument_path(args.cwd),
         args.all_projects,
         warnings,
     )
     if loaded is None:
         raise CandidateNotFoundError
     messages, _scanned = loaded
-    refreshed, eligible = candidate_for_messages(
-        candidate.path, messages, terms, time_range
+    eligible: list[RecallMessage] = []
+    refreshed = candidate_for_messages(
+        candidate.path, messages, terms, time_range, eligible=eligible,
     )
     if refreshed != candidate:
         raise CandidateNotFoundError
@@ -573,11 +570,10 @@ def recall_output(args: argparse.Namespace, now: datetime | None = None) -> dict
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    parser = build_parser()
     try:
-        args = parser.parse_args(argv)
+        args = build_parser().parse_args(argv)
         output = find_output(args) if args.mode == "find" else recall_output(args)
-    except (session_common.InvalidArgumentError, ValueError):
+    except session_common.InvalidArgumentError:
         return session_common.emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
     except CandidateNotFoundError:
         return session_common.emit_error("CANDIDATE_NOT_FOUND", "The selected candidate is unavailable.")
@@ -586,8 +582,10 @@ def main(argv: Iterable[str] | None = None) -> int:
             "SESSION_STORAGE_UNAVAILABLE",
             "One or more in-scope session files could not be read, so the requested history could not be verified.",
         )
-    except (OSError, RuntimeError):
+    except (session_common.SessionStorageError, OSError):
         return session_common.emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
+    except Exception:
+        return session_common.emit_internal_error()
     session_common.emit_json(output)
     return 0
 

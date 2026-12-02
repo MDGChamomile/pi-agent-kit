@@ -73,7 +73,7 @@ Multiple extensions can handle `session_before_compact`, and the last extension 
 
 Credential-specific base URLs returned by Pi's authentication resolver override the registry model's endpoint for the compaction request and attribution check. The shared registry model is not modified; when authentication supplies no non-empty string URL, the registry endpoint is retained.
 
-For OpenRouter models, the extension adds the same app-attribution headers as Pi's normal request path before calling the exported `compact()` function. This also applies to custom providers whose base URL is on `openrouter.ai`. Attribution is sent only when Pi's install telemetry is enabled through `enableInstallTelemetry` or `PI_TELEMETRY`; explicitly configured request headers take precedence.
+On Pi versions with install telemetry, the extension adds OpenRouter app-attribution headers only when enabled through `enableInstallTelemetry` or `PI_TELEMETRY`. This also applies to custom providers whose base URL is on `openrouter.ai`. Explicit request headers take precedence. Pi 1.7.0 removed install telemetry; without that setting, the extension leaves attribution to Pi and does not inject these headers, even if `PI_TELEMETRY` is still set.
 
 ## Failure behavior
 
