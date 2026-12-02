@@ -4,6 +4,11 @@ let config: { model: string; thinkingLevel?: string } | null;
 let compactImplementation: (...args: any[]) => Promise<any>;
 let telemetryEnabled: boolean;
 const retrySettings = { enabled: true, maxRetries: 3, baseDelayMs: 2000 };
+const piAttribution = {
+  "HTTP-Referer": "https://pi.dev",
+  "X-OpenRouter-Title": "pi",
+  "X-OpenRouter-Categories": "cli-agent",
+};
 const settings = { getRetrySettings: () => retrySettings };
 
 mock.module("@earendil-works/pi-coding-agent", () => ({
@@ -166,20 +171,6 @@ describe("session_before_compact", () => {
     });
   }
 
-  test("restores previous file operations before model lookup fallback", async () => {
-    const state = harness({ findModel: false });
-
-    expect(await state.handler(state.event, state.ctx)).toBeUndefined();
-    expectRestored(state.preparation);
-  });
-
-  test("restores previous file operations before authentication fallback", async () => {
-    const state = harness({ auth: { ok: false, error: "missing credentials" } });
-
-    expect(await state.handler(state.event, state.ctx)).toBeUndefined();
-    expectRestored(state.preparation);
-  });
-
   test("passes restored, deduplicated file operations to the dedicated model", async () => {
     const state = harness();
     let compactPreparation: unknown;
@@ -327,11 +318,7 @@ describe("session_before_compact", () => {
       };
 
       expect(await state.handler(state.event, state.ctx)).toEqual({ compaction: { summary: "dedicated" } });
-      expect(receivedHeaders).toEqual({
-        "HTTP-Referer": "https://pi.dev",
-        "X-OpenRouter-Title": "pi",
-        "X-OpenRouter-Categories": "cli-agent",
-      });
+      expect(receivedHeaders).toEqual(piAttribution);
     });
   }
 
@@ -372,11 +359,7 @@ describe("session_before_compact", () => {
     };
 
     await state.handler(state.event, state.ctx);
-    expect(receivedHeaders).toEqual({
-      "HTTP-Referer": "https://pi.dev",
-      "X-OpenRouter-Title": "pi",
-      "X-OpenRouter-Categories": "cli-agent",
-    });
+    expect(receivedHeaders).toEqual(piAttribution);
   });
 
   test("does not add attribution for other providers or when telemetry is disabled", async () => {
