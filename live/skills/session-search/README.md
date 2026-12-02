@@ -56,7 +56,7 @@ python3 ~/.pi/agent/skills/session-search/scripts/session_recall.py find --help
 python3 ~/.pi/agent/skills/session-search/scripts/session_recall.py recall --help
 ```
 
-Run these examples from the project directory whose sessions you want to search, using the installed script's absolute path. Do not change into the skill directory to run it: the default project filter uses your current working directory, not the script's location. Use `--cwd /path/to/project` to select another project explicitly.
+Run these examples from the project directory whose sessions you want to search, using the installed script's absolute path. Do not change into the skill directory to run it: the default project filter uses your current working directory, not the script's location. Use `--cwd /path/to/project` to select another project explicitly. On Windows, run the scripts with `py` or `python` instead of `python3`, depending on how Python 3 is installed.
 
 ```bash
 # Count matching events in sessions for the current project (safe default)
@@ -75,6 +75,12 @@ Use `--option=value` for dash-prefixed strings, for example `--query=-inf`,
 `--term=-nan`, or `--cwd=-infinity`. This applies to filters and path options;
 quoting a separate value does not change argument parsing. `--days` accepts
 only finite, non-negative numbers, including when supplied with `=`.
+
+A failure is reported as one path-free JSON error with exit code 2:
+`INVALID_ARGUMENT` for a rejected option, `SESSION_STORAGE_UNAVAILABLE` when
+session storage could not be read, and, for recall, `CANDIDATE_NOT_FOUND` when
+the selected candidate is unavailable. `INTERNAL_ERROR` reports an unexpected
+failure in the helper itself; it says nothing about the session history.
 
 ### Time ranges
 

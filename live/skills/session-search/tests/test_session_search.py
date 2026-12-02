@@ -104,7 +104,7 @@ class SessionSearchTests(unittest.TestCase):
         self.assertNotIn("items", result["warnings"])
 
     def test_all_projects_and_current_inclusion(self):
-        with fixture_tree() as (root, project_a, _, _, _, current):
+        with fixture_tree() as (root, _, _, _, _, current):
             parser = session_search.build_parser()
             args = parser.parse_args([
                 "--sessions-root", str(root), "--all-projects", "--include-current", "--query", "project"

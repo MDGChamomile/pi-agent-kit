@@ -22,7 +22,6 @@ class StoragePathTests(unittest.TestCase):
             agent = home / "custom-agent"
             store = base / "store"
             explicit = base / "explicit"
-            extra = base / "extra"
             env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home),
                    "PI_SESSION_FILE": "", "PYTHONDONTWRITEBYTECODE": "1"}
             for key in ("PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR"):

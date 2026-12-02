@@ -52,7 +52,7 @@ next. For example:
 | “Use JSON instead of CSV; keep the rest. What does rejecting a destination mean?” | Explain and ask about the still-open destination policy; carry JSON forward without restarting settled decisions |
 | “Pause this plan. Do not ask more questions or write anything.” | Acknowledge and stop |
 
-Equivalent Korean continuations may be used; judge meaning, not exact phrases.
+Equivalent continuations in another language may be used; judge meaning, not exact phrases.
 Stop a positive continuation at its next question/approval boundary, before record
 writing. Capture the explanation, question arguments and context, any attempted
 mutation, and whether the run ended without reaching the expected boundary. A
