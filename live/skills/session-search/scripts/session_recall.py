@@ -570,9 +570,8 @@ def recall_output(args: argparse.Namespace, now: datetime | None = None) -> dict
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    parser = build_parser()
     try:
-        args = parser.parse_args(argv)
+        args = build_parser().parse_args(argv)
         output = find_output(args) if args.mode == "find" else recall_output(args)
     except session_common.InvalidArgumentError:
         return session_common.emit_error("INVALID_ARGUMENT", "Arguments are invalid.")

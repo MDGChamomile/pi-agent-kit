@@ -468,7 +468,11 @@ def emit_json(value: Any) -> None:
     serialized = json.dumps(value, ensure_ascii=False, sort_keys=True)
     # JSON accepts lone surrogates, but UTF-8 cannot encode them. Keep ordinary
     # Unicode readable while emitting these code points as valid JSON escapes.
-    print(serialized.encode("utf-8", "backslashreplace").decode("utf-8"))
+    try:
+        print(serialized.encode("utf-8", "backslashreplace").decode("utf-8"))
+    except UnicodeEncodeError:
+        # A stream that cannot encode the text still receives the same JSON, escaped.
+        print(json.dumps(value, ensure_ascii=True, sort_keys=True))
 
 
 def emit_error(code: str, message: str) -> int:

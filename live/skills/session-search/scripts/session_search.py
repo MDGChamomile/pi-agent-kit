@@ -678,9 +678,8 @@ def aggregate(args: argparse.Namespace, now: datetime | None = None) -> dict[str
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    parser = build_parser()
     try:
-        args = parser.parse_args(argv)
+        args = build_parser().parse_args(argv)
         output = aggregate(args)
     except session_common.InvalidArgumentError:
         return session_common.emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
