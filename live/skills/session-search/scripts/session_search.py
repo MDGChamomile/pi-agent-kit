@@ -21,6 +21,8 @@ import session_common
 DEFAULT_LIMIT = 20
 MAX_BATCH_FILTERS = 8
 MAX_BATCH_FILTER_CHARS = 4096
+MAX_BATCH_FILTER_VALUES = 32
+MAX_BATCH_FILTER_VALUE_CHARS = 256
 SKILL_ENVELOPE_RE = re.compile(
     r'\A<skill name="([^"\r\n]+)" location="([^"\r\n]+)">\r?\n'
     r'References are relative to [^\r\n]+\.\r?\n\r?\n'
@@ -447,8 +449,8 @@ def aggregate_filters(args: argparse.Namespace) -> list[EventFilters]:
             raise ValueError("invalid error filter")
         for key in ("query", "role", "tool", "skill"):
             items = value.get(key, [])
-            if not isinstance(items, list) or len(items) > 32 or any(
-                not isinstance(item, str) or len(item) > 256 for item in items
+            if not isinstance(items, list) or len(items) > MAX_BATCH_FILTER_VALUES or any(
+                not isinstance(item, str) or len(item) > MAX_BATCH_FILTER_VALUE_CHARS for item in items
             ):
                 raise ValueError("invalid filter values")
         filters.append(EventFilters.from_values(
