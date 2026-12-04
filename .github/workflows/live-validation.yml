@@ -17,32 +17,35 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.10"
-      - name: Validate session-search
-        working-directory: live/skills/session-search
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+      - name: Repository policy, skill metadata, links, and session-search on Python 3.10
+        run: python3 -B .github/scripts/check.py repo session-search
       - id: latest-python
         uses: actions/setup-python@v6
         with:
           python-version: "3.x"
           update-environment: false
-      - name: Validate session-search on the latest stable Python
-        working-directory: live/skills/session-search
-        run: PYTHONDONTWRITEBYTECODE=1 "${{ steps.latest-python.outputs.python-path }}" -m unittest discover -s tests -v
-      - name: Validate skill frontmatter and maintained Markdown links
-        run: |
-          python3 -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
-          python3 -B .github/scripts/validate_skills.py
+      - name: Session-search on the latest stable Python
+        run: '"${{ steps.latest-python.outputs.python-path }}" -B .github/scripts/check.py session-search'
 
   pi-compaction-model:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    defaults:
-      run:
-        working-directory: live/extensions/pi-compaction-model
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: live/extensions/pi-compaction-model/package.json
       - run: bun install --frozen-lockfile
-      - run: bun run check
+        working-directory: live/extensions/pi-compaction-model
+      - run: python3 -B .github/scripts/check.py pi-compaction-model
+
+  pr-base:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Only release PRs from this repository's updates branch may target main
+        if: github.head_ref != 'updates' || github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::Target the updates branch instead of main (see CONTRIBUTING.md)."
+          exit 1
