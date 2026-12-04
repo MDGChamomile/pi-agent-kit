@@ -33,7 +33,7 @@ Use the [PR template](.github/pull_request_template.md) to explain the Summary,
 Verification, and Risk. External contributors do not need to merge `main`,
 synchronize release history, or perform releases.
 
-Both `main` and `updates` require PRs and passing validation. Maintainers fix and
+Both `main` and `updates` require PRs; `updates` also requires passing validation. Maintainers fix and
 verify review findings, or decline them with a reason, before resolving their
 threads.
 

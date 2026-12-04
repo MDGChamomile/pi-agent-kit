@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the offline checks for changed resources, or for the named groups.
 
-Usage: check.py [--all | GROUP ...]   (no arguments: checks for files changed from updates)
+Usage: check.py [--all | GROUP ...]   (no arguments: checks for files changed from updates, or all
+                                       groups when no updates ref is available)
 """
 
 from __future__ import annotations
@@ -28,12 +29,18 @@ GROUPS: dict[str, tuple[str, list[list[str]]]] = {
 PREFIXES = {SESSION_SEARCH + "/": "session-search", COMPACTION + "/": "pi-compaction-model"}
 
 
-def changed_files() -> list[str]:
+BASE_REFS = ("origin/updates", "upstream/updates", "updates")
+
+
+def changed_files() -> list[str] | None:
+    """Return paths changed since the merge base with updates, or None when no updates ref exists."""
     def git(*args: str) -> str:
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout
 
-    base = next((ref for ref in ("origin/updates", "updates") if git("rev-parse", "--verify", "-q", ref)), "HEAD")
-    merge_base = git("merge-base", "HEAD", base).strip() or "HEAD"
+    base = next((ref for ref in BASE_REFS if git("rev-parse", "--verify", "-q", ref)), None)
+    merge_base = git("merge-base", "HEAD", base).strip() if base else ""
+    if not merge_base:
+        return None
     names = git("diff", "--name-only", merge_base).splitlines()
     names += git("ls-files", "--others", "--exclude-standard").splitlines()
     return names
@@ -65,7 +72,17 @@ def main(argv: list[str]) -> int:
     if unknown:
         print(f"unknown group(s): {', '.join(unknown)}; choose from {', '.join(GROUPS)} or --all", file=sys.stderr)
         return 2
-    groups = list(GROUPS) if "--all" in argv else argv or select_groups(changed_files())
+    if "--all" in argv:
+        groups = list(GROUPS)
+    elif argv:
+        groups = argv
+    else:
+        files = changed_files()
+        if files is None:
+            print(f"no merge base with {' or '.join(BASE_REFS)}; running every group", file=sys.stderr)
+            groups = list(GROUPS)
+        else:
+            groups = select_groups(files)
     failed = [group for group in groups if not run(group)]
     print(f"checks run: {', '.join(groups)}; failed or skipped: {', '.join(failed) or 'none'}", file=sys.stderr)
     return 1 if failed else 0

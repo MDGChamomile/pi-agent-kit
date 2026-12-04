@@ -3,7 +3,9 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import check
 from check import GROUPS, main, select_groups
 
 WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "live-validation.yml"
@@ -20,6 +22,13 @@ class SelectionTests(unittest.TestCase):
                            "live/skills/session-search/scripts/session_common.py"]),
             ["repo", "session-search", "pi-compaction-model"],
         )
+
+    def test_missing_updates_base_runs_every_group(self):
+        ran = []
+        with patch.object(check, "changed_files", return_value=None), \
+                patch.object(check, "run", side_effect=lambda group: ran.append(group) or True):
+            self.assertEqual(main([]), 0)
+        self.assertEqual(ran, list(GROUPS))
 
     def test_unknown_group_is_rejected(self):
         self.assertEqual(main(["nope"]), 2)
