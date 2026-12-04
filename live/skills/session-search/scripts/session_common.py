@@ -323,6 +323,10 @@ def scan_session(
 
 
 class SessionArgumentParser(argparse.ArgumentParser):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
     def error(self, message: str) -> None:
         raise InvalidArgumentError(message)
 

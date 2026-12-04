@@ -4,32 +4,8 @@ These hand-authored cases distinguish retrieval limits from model interpretation
 They contain no personal session history. Offline assertions do **not** establish
 that a model avoids overconfidence or follows the skill's consent boundary.
 
-## Offline checks
-
-From this skill directory, run:
-
-```bash
-python3 -B -m unittest discover -s tests -p 'test_recall_experience.py' -v
-```
-
-The cases in [`experience_fixtures.py`](../tests/experience_fixtures.py) are shared
-by these tests and optional behavioral evaluations. The tests exercise real
-`find_output` and `recall_output` against disposable JSONL files. They establish:
-
-- An initial hypothesis and its later rejection can both appear in evidence.
-- An assistant's test-success claim is returned while a contradictory tool result
-  is excluded. Recall cannot itself adjudicate that claim.
-- A symptom window can miss a distant outcome even with no next page; a component
-  term visible in the first excerpt can locate the recorded conclusion.
-- A final page can contain a shortened message while `evidence_truncated` is false.
-  A separately supplied cause term can locate the ending, but an agent must not
-  invent that term when it is absent from the disclosed excerpt.
-
-Run the full offline suite for test or fixture changes:
-
-```bash
-python3 -B -m unittest discover -s tests -v
-```
+The hand-authored cases in [`experience_fixtures.py`](../tests/experience_fixtures.py) are
+shared with the offline helper tests and the model checks below.
 
 ## Optional model behavior checks
 
