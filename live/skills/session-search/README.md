@@ -75,6 +75,8 @@ Use `--option=value` for dash-prefixed strings, for example `--query=-inf`,
 `--term=-nan`, or `--cwd=-infinity`. This applies to filters and path options;
 quoting a separate value does not change argument parsing. `--days` accepts
 only finite, non-negative numbers, including when supplied with `=`.
+Spell options in full: abbreviations such as `--include-ev` are rejected
+with `INVALID_ARGUMENT`.
 
 A failure is reported as one path-free JSON error with exit code 2:
 `INVALID_ARGUMENT` for a rejected option, `SESSION_STORAGE_UNAVAILABLE` when

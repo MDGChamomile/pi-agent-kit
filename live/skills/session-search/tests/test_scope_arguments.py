@@ -54,6 +54,12 @@ class ScopeArgumentTests(unittest.TestCase):
                         with self.assertRaises(session_common.InvalidArgumentError):
                             self.parse(mode, option, value)
 
+    def test_option_abbreviations_are_rejected_across_modes(self):
+        for mode, option in (("aggregate", "--all-proj"), ("find", "--all-proj"), ("recall", "--all-proj"),
+                             ("aggregate", "--include-ev"), ("recall", "--continu=token")):
+            with self.subTest(mode=mode, option=option), self.assertRaises(session_common.InvalidArgumentError):
+                self.parse(mode, option)
+
     def test_project_options_remain_mutually_exclusive(self):
         for mode in ["aggregate", "find", "recall"]:
             with self.subTest(mode=mode), self.assertRaises(session_common.InvalidArgumentError):
