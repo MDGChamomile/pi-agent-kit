@@ -29,7 +29,7 @@ describe("resolveConfig", () => {
   });
 
   test("README lists exactly the accepted thinking levels", () => {
-    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
     const listed = /Supported thinking levels are:\s*```text\n([^\n]+)\n```/.exec(readme)?.[1];
     expect(listed?.split(", ")).toEqual([...THINKING_LEVELS]);
   });
