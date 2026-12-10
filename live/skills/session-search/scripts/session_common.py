@@ -489,6 +489,14 @@ def emit_error(code: str, message: str) -> int:
     return 2
 
 
+def emit_invalid_argument() -> int:
+    return emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
+
+
+def emit_storage_unavailable() -> int:
+    return emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
+
+
 def emit_internal_error() -> int:
     # Never echo an unexpected exception: its message can contain local paths.
     return emit_error("INTERNAL_ERROR", "The session helper failed unexpectedly.")

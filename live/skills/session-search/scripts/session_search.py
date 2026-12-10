@@ -682,9 +682,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         args = build_parser().parse_args(argv)
         output = aggregate(args)
     except session_common.InvalidArgumentError:
-        return session_common.emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
+        return session_common.emit_invalid_argument()
     except (session_common.SessionStorageError, OSError):
-        return session_common.emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
+        return session_common.emit_storage_unavailable()
     except Exception:
         return session_common.emit_internal_error()
     session_common.emit_json(output)
