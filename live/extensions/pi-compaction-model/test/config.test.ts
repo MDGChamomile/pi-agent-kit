@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   isInstallTelemetryEnabled,
   resolveConfig,
+  THINKING_LEVELS,
 } from "../src/config.js";
 import { parseModelReference } from "../src/model-reference.js";
 
@@ -20,6 +22,12 @@ describe("resolveConfig", () => {
       model: "provider/model",
       thinkingLevel: "low",
     });
+  });
+
+  test("README lists exactly the accepted thinking levels", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const listed = /Supported thinking levels are:\s*```text\n([^\n]+)\n```/.exec(readme)?.[1];
+    expect(listed?.split(", ")).toEqual([...THINKING_LEVELS]);
   });
 
   test("warns and returns null without a usable model", () => {
