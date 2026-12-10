@@ -1,25 +1,37 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   isInstallTelemetryEnabled,
   resolveConfig,
+  THINKING_LEVELS,
 } from "../src/config.js";
 import { parseModelReference } from "../src/model-reference.js";
 
+const unexpectedWarning = (message: string) => {
+  throw new Error(`unexpected warning: ${message}`);
+};
+
 describe("resolveConfig", () => {
   test("returns null when unconfigured", () => {
-    expect(resolveConfig({})).toBeNull();
-    expect(resolveConfig(undefined)).toBeNull();
+    expect(resolveConfig({}, unexpectedWarning)).toBeNull();
+    expect(resolveConfig(undefined, unexpectedWarning)).toBeNull();
   });
 
   test("reads the model and optional thinking level", () => {
-    expect(resolveConfig({ compactionModel: { model: " provider/model " } })).toEqual({
+    expect(resolveConfig({ compactionModel: { model: " provider/model " } }, unexpectedWarning)).toEqual({
       model: "provider/model",
       thinkingLevel: undefined,
     });
-    expect(resolveConfig({ compactionModel: { model: "provider/model", thinkingLevel: "low" } })).toEqual({
+    expect(resolveConfig({ compactionModel: { model: "provider/model", thinkingLevel: "low" } }, unexpectedWarning)).toEqual({
       model: "provider/model",
       thinkingLevel: "low",
     });
+  });
+
+  test("README lists exactly the accepted thinking levels", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const listed = /Supported thinking levels are:\s*```text\n([^\n]+)\n```/.exec(readme)?.[1];
+    expect(listed?.split(", ")).toEqual([...THINKING_LEVELS]);
   });
 
   test("warns and returns null without a usable model", () => {

@@ -8,7 +8,6 @@ import base64
 import binascii
 import hashlib
 import json
-import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -446,15 +445,13 @@ def continuation_scope(
     args: argparse.Namespace, terms: tuple[str, ...], reference_time: datetime,
     time_range: session_common.TimeRange,
 ) -> str:
-    current = os.environ.get("PI_SESSION_FILE")
     return continuation_digest({
         **time_range.view(),
         "root": session_common.argument_path(args.sessions_root),
         "cwd": None if args.all_projects else session_common.argument_path(args.cwd),
         "all_projects": args.all_projects,
         "include_current": args.include_current,
-        "excluded_current": session_common.normalized_path(current)
-                            if current and not args.include_current else None,
+        "excluded_current": session_common.CurrentSessionExclusion(args.include_current).current,
         "days": args.days,
         "terms": sorted(terms),
         "reference_time": reference_time.isoformat(),
@@ -574,7 +571,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         args = build_parser().parse_args(argv)
         output = find_output(args) if args.mode == "find" else recall_output(args)
     except session_common.InvalidArgumentError:
-        return session_common.emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
+        return session_common.emit_invalid_argument()
     except CandidateNotFoundError:
         return session_common.emit_error("CANDIDATE_NOT_FOUND", "The selected candidate is unavailable.")
     except RecallReadError:
@@ -583,7 +580,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             "One or more in-scope session files could not be read, so the requested history could not be verified.",
         )
     except (session_common.SessionStorageError, OSError):
-        return session_common.emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
+        return session_common.emit_storage_unavailable()
     except Exception:
         return session_common.emit_internal_error()
     session_common.emit_json(output)

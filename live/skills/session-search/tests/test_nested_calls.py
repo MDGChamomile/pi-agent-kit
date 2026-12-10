@@ -26,9 +26,9 @@ class NestedCallTests(unittest.TestCase):
 
     def test_success_uses_recorded_skill_identity_and_cwd(self):
         call = {"id": "inner", "name": "read", "arguments": {"path": "custom/SKILL.md"}, "status": "ok"}
-        events = session_search.events_for_entry(
-            nested_entry([call]), *SESSION, names_by_path={"/project/custom/SKILL.md": "declared"}, cwd="/project",
-        )
+        skills = session_search.LinearSkillState("/project")
+        skills.names_by_path = {"/project/custom/SKILL.md": "declared"}
+        events = session_search.events_for_entry(nested_entry([call]), *SESSION, skills)
         self.assertEqual([e.skill_file_read for e in events[1:]], ["declared", "declared"])
         self.assertEqual(events[-1].kind, "tool_result")
 

@@ -68,10 +68,7 @@ def parse_timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
+        return as_utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
     except (ValueError, OverflowError):
         return None
 
@@ -487,6 +484,14 @@ def emit_error(code: str, message: str) -> int:
     }
     emit_json(output)
     return 2
+
+
+def emit_invalid_argument() -> int:
+    return emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
+
+
+def emit_storage_unavailable() -> int:
+    return emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
 
 
 def emit_internal_error() -> int:

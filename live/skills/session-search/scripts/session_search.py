@@ -23,6 +23,7 @@ MAX_BATCH_FILTERS = 8
 MAX_BATCH_FILTER_CHARS = 4096
 MAX_BATCH_FILTER_VALUES = 32
 MAX_BATCH_FILTER_VALUE_CHARS = 256
+BATCH_FILTER_LIST_KEYS = ("query", "role", "tool", "skill")
 SKILL_ENVELOPE_RE = re.compile(
     r'\A<skill name="([^"\r\n]+)" location="([^"\r\n]+)">\r?\n'
     r'References are relative to [^\r\n]+\.\r?\n\r?\n'
@@ -248,20 +249,23 @@ def events_for_entry(
     entry: dict[str, Any],
     session_id: str,
     file: str,
-    skill_reads_by_call_id: dict[str, str | None] | None = None,
-    names_by_path: dict[str, str] | None = None,
-    cwd: str = "",
+    skills: LinearSkillState | BranchSkillState | None = None,
     *,
     include_arguments: bool = True,
     direct_calls: list[DirectToolCall] | None = None,
 ) -> list[Event]:
     """Build one entry's message, tool-call, tool-result, and nested-call events.
 
-    Tool-call arguments are serialized only with include_arguments, because only
-    a query or evidence can use them. direct_calls reuses already parsed calls.
+    skills is the session's skill state after advancing to this entry; without
+    it, no recorded skill identity or call correlation applies. Tool-call
+    arguments are serialized only with include_arguments, because only a query
+    or evidence can use them. direct_calls reuses already parsed calls.
     """
     if entry.get("type") != "message" or not isinstance(entry.get("message"), dict):
         return []
+    names_by_path = skills.names_by_path if skills else None
+    cwd = skills.cwd if skills else ""
+    skill_reads_by_call_id = skills.skill_reads_by_call_id if skills else None
     message = entry["message"]
     role = str(message.get("role", "unknown"))
     entry_event = functools.partial(
@@ -406,8 +410,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--error", action="store_true", help="include only error events")
     parser.add_argument("--skill", action="append", default=[], help="direct-invocation or skill-file-read name; repeat for alternatives")
     parser.add_argument("--batch-filter", action="append", default=[], metavar="JSON",
-                        help="independent summary-only filter object; repeat up to 8 times; "
-                             "keys: query, role, tool, skill (string arrays), error (boolean)")
+                        help=f"independent summary-only filter object; repeat up to {MAX_BATCH_FILTERS} times; "
+                             f"keys: {', '.join(BATCH_FILTER_LIST_KEYS)} (string arrays), error (boolean)")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"maximum evidence results with --include-evidence (default: {DEFAULT_LIMIT})")
     parser.add_argument(
         "--include-evidence",
@@ -447,19 +451,18 @@ def aggregate_filters(args: argparse.Namespace) -> list[EventFilters]:
             raise
         except ValueError as error:
             raise session_common.InvalidArgumentError("batch filter is not valid JSON") from error
-        if not isinstance(value, dict) or value.keys() - {"query", "role", "tool", "skill", "error"}:
+        if not isinstance(value, dict) or value.keys() - {*BATCH_FILTER_LIST_KEYS, "error"}:
             raise session_common.InvalidArgumentError("invalid filter object")
         if not isinstance(value.get("error", False), bool):
             raise session_common.InvalidArgumentError("invalid error filter")
-        for key in ("query", "role", "tool", "skill"):
+        for key in BATCH_FILTER_LIST_KEYS:
             items = value.get(key, [])
             if not isinstance(items, list) or len(items) > MAX_BATCH_FILTER_VALUES or any(
                 not isinstance(item, str) or len(item) > MAX_BATCH_FILTER_VALUE_CHARS for item in items
             ):
                 raise session_common.InvalidArgumentError("invalid filter values")
         filters.append(EventFilters.from_values(
-            value.get("query", []), value.get("role", []), value.get("tool", []), value.get("skill", []),
-            value.get("error", False),
+            *(value.get(key, []) for key in BATCH_FILTER_LIST_KEYS), value.get("error", False),
         ))
     return filters
 
@@ -637,8 +640,7 @@ def aggregate(args: argparse.Namespace, now: datetime | None = None) -> dict[str
                 continue
             counters.entries_eligible += 1
             events = events_for_entry(
-                entry, session_id, str(path), state.skill_reads_by_call_id, state.names_by_path, recorded_cwd,
-                include_arguments=include_arguments, direct_calls=calls,
+                entry, session_id, str(path), state, include_arguments=include_arguments, direct_calls=calls,
             )
             for aggregation in aggregations:
                 aggregation.consume(events, timestamp)
@@ -682,9 +684,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         args = build_parser().parse_args(argv)
         output = aggregate(args)
     except session_common.InvalidArgumentError:
-        return session_common.emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
+        return session_common.emit_invalid_argument()
     except (session_common.SessionStorageError, OSError):
-        return session_common.emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
+        return session_common.emit_storage_unavailable()
     except Exception:
         return session_common.emit_internal_error()
     session_common.emit_json(output)
