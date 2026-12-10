@@ -8,7 +8,6 @@ import base64
 import binascii
 import hashlib
 import json
-import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -446,15 +445,13 @@ def continuation_scope(
     args: argparse.Namespace, terms: tuple[str, ...], reference_time: datetime,
     time_range: session_common.TimeRange,
 ) -> str:
-    current = os.environ.get("PI_SESSION_FILE")
     return continuation_digest({
         **time_range.view(),
         "root": session_common.argument_path(args.sessions_root),
         "cwd": None if args.all_projects else session_common.argument_path(args.cwd),
         "all_projects": args.all_projects,
         "include_current": args.include_current,
-        "excluded_current": session_common.normalized_path(current)
-                            if current and not args.include_current else None,
+        "excluded_current": session_common.CurrentSessionExclusion(args.include_current).current,
         "days": args.days,
         "terms": sorted(terms),
         "reference_time": reference_time.isoformat(),
