@@ -249,20 +249,23 @@ def events_for_entry(
     entry: dict[str, Any],
     session_id: str,
     file: str,
-    skill_reads_by_call_id: dict[str, str | None] | None = None,
-    names_by_path: dict[str, str] | None = None,
-    cwd: str = "",
+    skills: LinearSkillState | BranchSkillState | None = None,
     *,
     include_arguments: bool = True,
     direct_calls: list[DirectToolCall] | None = None,
 ) -> list[Event]:
     """Build one entry's message, tool-call, tool-result, and nested-call events.
 
-    Tool-call arguments are serialized only with include_arguments, because only
-    a query or evidence can use them. direct_calls reuses already parsed calls.
+    skills is the session's skill state after advancing to this entry; without
+    it, no recorded skill identity or call correlation applies. Tool-call
+    arguments are serialized only with include_arguments, because only a query
+    or evidence can use them. direct_calls reuses already parsed calls.
     """
     if entry.get("type") != "message" or not isinstance(entry.get("message"), dict):
         return []
+    names_by_path = skills.names_by_path if skills else None
+    cwd = skills.cwd if skills else ""
+    skill_reads_by_call_id = skills.skill_reads_by_call_id if skills else None
     message = entry["message"]
     role = str(message.get("role", "unknown"))
     entry_event = functools.partial(
@@ -637,8 +640,7 @@ def aggregate(args: argparse.Namespace, now: datetime | None = None) -> dict[str
                 continue
             counters.entries_eligible += 1
             events = events_for_entry(
-                entry, session_id, str(path), state.skill_reads_by_call_id, state.names_by_path, recorded_cwd,
-                include_arguments=include_arguments, direct_calls=calls,
+                entry, session_id, str(path), state, include_arguments=include_arguments, direct_calls=calls,
             )
             for aggregation in aggregations:
                 aggregation.consume(events, timestamp)
