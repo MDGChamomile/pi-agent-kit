@@ -39,7 +39,7 @@ function parseThinkingLevel(value: unknown, onWarning: Warn): ThinkingLevel | un
 
 export function resolveConfig(
   settings: unknown,
-  onWarning: Warn = (message) => console.warn(`[pi-compaction-model] ${message}`),
+  onWarning: Warn,
 ): CompactionModelConfig | null {
   const raw = isRecord(settings) ? settings.compactionModel : undefined;
   if (raw === undefined) return null;

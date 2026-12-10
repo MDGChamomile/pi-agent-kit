@@ -7,18 +7,22 @@ import {
 } from "../src/config.js";
 import { parseModelReference } from "../src/model-reference.js";
 
+const unexpectedWarning = (message: string) => {
+  throw new Error(`unexpected warning: ${message}`);
+};
+
 describe("resolveConfig", () => {
   test("returns null when unconfigured", () => {
-    expect(resolveConfig({})).toBeNull();
-    expect(resolveConfig(undefined)).toBeNull();
+    expect(resolveConfig({}, unexpectedWarning)).toBeNull();
+    expect(resolveConfig(undefined, unexpectedWarning)).toBeNull();
   });
 
   test("reads the model and optional thinking level", () => {
-    expect(resolveConfig({ compactionModel: { model: " provider/model " } })).toEqual({
+    expect(resolveConfig({ compactionModel: { model: " provider/model " } }, unexpectedWarning)).toEqual({
       model: "provider/model",
       thinkingLevel: undefined,
     });
-    expect(resolveConfig({ compactionModel: { model: "provider/model", thinkingLevel: "low" } })).toEqual({
+    expect(resolveConfig({ compactionModel: { model: "provider/model", thinkingLevel: "low" } }, unexpectedWarning)).toEqual({
       model: "provider/model",
       thinkingLevel: "low",
     });
