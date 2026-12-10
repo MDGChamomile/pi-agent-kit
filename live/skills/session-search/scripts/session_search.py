@@ -23,6 +23,7 @@ MAX_BATCH_FILTERS = 8
 MAX_BATCH_FILTER_CHARS = 4096
 MAX_BATCH_FILTER_VALUES = 32
 MAX_BATCH_FILTER_VALUE_CHARS = 256
+BATCH_FILTER_LIST_KEYS = ("query", "role", "tool", "skill")
 SKILL_ENVELOPE_RE = re.compile(
     r'\A<skill name="([^"\r\n]+)" location="([^"\r\n]+)">\r?\n'
     r'References are relative to [^\r\n]+\.\r?\n\r?\n'
@@ -406,8 +407,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--error", action="store_true", help="include only error events")
     parser.add_argument("--skill", action="append", default=[], help="direct-invocation or skill-file-read name; repeat for alternatives")
     parser.add_argument("--batch-filter", action="append", default=[], metavar="JSON",
-                        help="independent summary-only filter object; repeat up to 8 times; "
-                             "keys: query, role, tool, skill (string arrays), error (boolean)")
+                        help=f"independent summary-only filter object; repeat up to {MAX_BATCH_FILTERS} times; "
+                             f"keys: {', '.join(BATCH_FILTER_LIST_KEYS)} (string arrays), error (boolean)")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"maximum evidence results with --include-evidence (default: {DEFAULT_LIMIT})")
     parser.add_argument(
         "--include-evidence",
@@ -447,19 +448,18 @@ def aggregate_filters(args: argparse.Namespace) -> list[EventFilters]:
             raise
         except ValueError as error:
             raise session_common.InvalidArgumentError("batch filter is not valid JSON") from error
-        if not isinstance(value, dict) or value.keys() - {"query", "role", "tool", "skill", "error"}:
+        if not isinstance(value, dict) or value.keys() - {*BATCH_FILTER_LIST_KEYS, "error"}:
             raise session_common.InvalidArgumentError("invalid filter object")
         if not isinstance(value.get("error", False), bool):
             raise session_common.InvalidArgumentError("invalid error filter")
-        for key in ("query", "role", "tool", "skill"):
+        for key in BATCH_FILTER_LIST_KEYS:
             items = value.get(key, [])
             if not isinstance(items, list) or len(items) > MAX_BATCH_FILTER_VALUES or any(
                 not isinstance(item, str) or len(item) > MAX_BATCH_FILTER_VALUE_CHARS for item in items
             ):
                 raise session_common.InvalidArgumentError("invalid filter values")
         filters.append(EventFilters.from_values(
-            value.get("query", []), value.get("role", []), value.get("tool", []), value.get("skill", []),
-            value.get("error", False),
+            *(value.get(key, []) for key in BATCH_FILTER_LIST_KEYS), value.get("error", False),
         ))
     return filters
 
