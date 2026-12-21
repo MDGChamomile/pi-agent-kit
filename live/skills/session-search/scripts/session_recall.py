@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 import session_common
+import session_masking
 
 DEFAULT_CANDIDATE_LIMIT = 10
 MAX_CANDIDATE_LIMIT = 50
@@ -321,7 +322,7 @@ def recall_windows(
         items: list[dict[str, Any]] = []
         for index in range(start, end):
             message = messages[index]
-            evidence, text_truncated = session_common.mask_and_shorten_with_metadata(
+            evidence, text_truncated = session_masking.mask_and_shorten_with_metadata(
                 message.text, limit=MAX_MESSAGE_CHARS, queries=terms
             )
             if evidence_chars + len(evidence) > MAX_TOTAL_EVIDENCE_CHARS:
