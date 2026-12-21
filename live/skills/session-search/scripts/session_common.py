@@ -1,4 +1,4 @@
-"""Storage, scope, time, masking, and output helpers shared by the session CLIs."""
+"""Storage, scope, time, and output helpers shared by the session CLIs."""
 
 from __future__ import annotations
 
@@ -14,28 +14,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable, Iterator
 
-MAX_EVIDENCE_CHARS = 300
 MAX_WARNING_ITEMS = 100
 # File times can trail the clock that stamps entries (coarse kernel clock, FAT rounding).
 MTIME_MARGIN_SECONDS = 86400
 MIN_UTC_DATETIME = datetime.min.replace(tzinfo=timezone.utc)
-
-MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY-----.*?-----END [^-\n]*PRIVATE KEY-----", re.I | re.S), "[REDACTED_PRIVATE_KEY]"),
-    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.I), r"\1 [REDACTED]"),
-    (re.compile(r"(?i)(https?://)([^\s/@:]+):([^\s/@]+)@"), r"\1[REDACTED]@"),
-    # Header values can contain several cookies and folded continuation lines.
-    (re.compile(r"(?im)(?<![\w-])((?:set-cookie|cookie)[ \t]*:[ \t]*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*"), r"\1[REDACTED]"),
-    # Quoted values may contain whitespace, separators, and escaped quotes.
-    # An unterminated quoted value is masked through the end of the input.
-    (re.compile(
-        r'''(["']?(?:api[_-]?key|access[_-]?token|auth(?:orization)?|(?:set-)?cookie|password|passwd|secret|token)["']?\s*[:=]\s*)'''
-        r'''(?:"(?:\\.|[^"\\])*(?:"|\\?$)|'(?:\\.|[^'\\])*(?:'|\\?$)|[^"'\s,;}]+)''',
-        re.I | re.S,
-    ), r"\1[REDACTED]"),
-    (re.compile(r"(?i)([?&](?:api[_-]?key|access[_-]?token|auth|password|secret|token)=)[^&#\s]+"), r"\1[REDACTED]"),
-    (re.compile(r"\b(?:sk|pk)-[A-Za-z0-9_-]{12,}\b"), "[REDACTED_KEY]"),
-)
 
 
 class InvalidArgumentError(ValueError):
@@ -68,10 +50,7 @@ def parse_timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
+        return as_utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
     except (ValueError, OverflowError):
         return None
 
@@ -112,53 +91,6 @@ def recorded_cwd(value: Any) -> str | None:
         return normalized_path(value)
     except (ValueError, OSError, RuntimeError):
         return None
-
-
-def mask_secrets(value: str) -> str:
-    for pattern, replacement in MASK_PATTERNS:
-        value = pattern.sub(replacement, value)
-    return value
-
-
-def mask_and_shorten(
-    value: str, limit: int = MAX_EVIDENCE_CHARS, queries: Iterable[str] = (),
-) -> str:
-    return mask_and_shorten_with_metadata(value, limit, queries)[0]
-
-
-def mask_and_shorten_with_metadata(
-    value: str, limit: int = MAX_EVIDENCE_CHARS, queries: Iterable[str] = (),
-) -> tuple[str, bool]:
-    """Return masked evidence and whether normalized masked text was shortened."""
-    # Mask before truncation so a secret crossing the truncation boundary cannot leak.
-    masked = re.sub(r"\s+", " ", mask_secrets(value)).strip()
-    if limit <= 0:
-        return "", bool(masked)
-    if len(masked) <= limit:
-        return masked, False
-
-    folded = masked.casefold()
-    positions = []
-    for query in queries:
-        query = re.sub(r"\s+", " ", query).strip().casefold()
-        if query:
-            position = folded.find(query)
-            if position >= 0:
-                positions.append(position)
-    if positions and limit >= 3:
-        # casefold can expand characters (e.g. ß -> ss); translate the offset
-        # back to masked text without ever consulting the unmasked source.
-        target = min(positions)
-        folded_offset = 0
-        for index, char in enumerate(masked):
-            folded_offset += len(char.casefold())
-            if folded_offset > target:
-                break
-        budget = limit - 2  # Reserve both possible omission markers.
-        start = min(max(0, index - budget // 2), len(masked) - budget)
-        end = start + budget
-        return ("…" if start else "") + masked[start:end] + ("…" if end < len(masked) else ""), True
-    return masked[: limit - 1] + "…", True
 
 
 def text_content(content: Any) -> str:
@@ -323,6 +255,10 @@ def scan_session(
 
 
 class SessionArgumentParser(argparse.ArgumentParser):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
     def error(self, message: str) -> None:
         raise InvalidArgumentError(message)
 
@@ -483,6 +419,14 @@ def emit_error(code: str, message: str) -> int:
     }
     emit_json(output)
     return 2
+
+
+def emit_invalid_argument() -> int:
+    return emit_error("INVALID_ARGUMENT", "Arguments are invalid.")
+
+
+def emit_storage_unavailable() -> int:
+    return emit_error("SESSION_STORAGE_UNAVAILABLE", "Session storage could not be read.")
 
 
 def emit_internal_error() -> int:

@@ -26,9 +26,9 @@ class ToolEventTests(unittest.TestCase):
                                      toolCallId="tool", toolName=name, isError=status == "error")
                     nested = nested_entry([{**call, "status": status, "error": "result text"}])
                     direct_events = session_search.events_for_entry(direct, *session)
-                    result_events = session_search.events_for_entry(
-                        result, *session, {"tool": read_skill} if read_skill else {},
-                    )
+                    skills = session_search.LinearSkillState("")
+                    skills.skill_reads_by_call_id = {"tool": read_skill} if read_skill else {}
+                    result_events = session_search.events_for_entry(result, *session, skills)
                     nested_events = session_search.events_for_entry(nested, *session)
                     call_kind = "skill_file_read" if read_skill else "tool_call"
                     result_kind = "tool_error" if status == "error" else "tool_result"

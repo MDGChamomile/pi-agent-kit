@@ -1,7 +1,12 @@
 """Evidence is masked in full before it is normalized and shortened."""
+import json
 import unittest
 
-from support import session_common
+from support import session_masking
+
+
+def excerpt(raw, limit=session_masking.MAX_EVIDENCE_CHARS, queries=()):
+    return session_masking.mask_and_shorten_with_metadata(raw, limit, queries)[0]
 
 
 class MaskingTests(unittest.TestCase):
@@ -20,12 +25,12 @@ class MaskingTests(unittest.TestCase):
         )
         for raw, expected in cases:
             with self.subTest(raw=raw):
-                self.assertEqual(session_common.mask_and_shorten(raw), expected)
+                self.assertEqual(excerpt(raw), expected)
         raw = 'prefix ' * 100 + ' password="' + 'FAKE_SECRET ' * 100 + '" visible-target'
-        evidence = session_common.mask_and_shorten(raw, queries=('FAKE_SECRET', 'visible-target'))
+        evidence = excerpt(raw, queries=('FAKE_SECRET', 'visible-target'))
         self.assertNotIn('FAKE_SECRET', evidence)
         self.assertIn('visible-target', evidence)
-        self.assertLessEqual(len(evidence), session_common.MAX_EVIDENCE_CHARS)
+        self.assertLessEqual(len(evidence), session_masking.MAX_EVIDENCE_CHARS)
 
     def test_cookie_headers_are_masked_before_whitespace_collapses(self):
         cases = (
@@ -38,10 +43,87 @@ class MaskingTests(unittest.TestCase):
         )
         for raw in cases:
             with self.subTest(raw=raw):
-                evidence = session_common.mask_and_shorten(raw + '\nVisible: keep-me')
+                evidence = excerpt(raw + '\nVisible: keep-me')
                 self.assertNotIn('FAKE_', evidence)
                 self.assertIn('[REDACTED]', evidence)
                 self.assertIn('Visible: keep-me', evidence)
+
+    def test_authorization_is_masked_to_its_boundary_for_any_scheme(self):
+        cases = (
+            ('curl -H "Authorization: token FAKE" https://x -v', 'curl -H "Authorization: [REDACTED]" https://x -v'),
+            ("curl -H 'Authorization: Digest username=\"FAKE\", response = \"FAKE\"' x", "curl -H 'Authorization: [REDACTED]' x"),
+            (r'curl -H "Authorization: Digest a=\"FAKE\", b=\"FAKE\"" x', 'curl -H "Authorization: [REDACTED]" x'),
+            ('Use `Authorization: token FAKE` here', 'Use `Authorization: [REDACTED]` here'),
+            ('Proxy-Authorization: ApiKey FAKE', 'Proxy-Authorization: [REDACTED]'),
+            ('X-Goog-Authorization: Token FAKE', 'X-Goog-Authorization: [REDACTED]'),
+            ('Authorization: AWS4-HMAC-SHA256 Credential=FAKE, Signature=FAKE', 'Authorization: [REDACTED]'),
+            ('Authorization: Digest a="u"; response = "FAKE"', 'Authorization: [REDACTED]'),
+            (r'Authorization: Digest a="x\"y", b="FAKE"', 'Authorization: [REDACTED]'),
+            ('Authorization: Digest a="FAKE', 'Authorization: [REDACTED]'),
+            ('Authorization: Token "FAKE"', 'Authorization: [REDACTED]'),
+            ('{Authorization: `token FAKE`}', '{Authorization: [REDACTED]'),
+            # Evidence recorded by an earlier version may already be half masked.
+            ('Authorization: [REDACTED] FAKE', 'Authorization: [REDACTED]'),
+            ('Authorization: Token\r\n\tFAKE\nHost: x', 'Authorization: [REDACTED]\nHost: x'),
+            ('Authorization:\r\n Token FAKE\nHost: x', 'Authorization:[REDACTED]\nHost: x'),
+            ('h:\n  Authorization: token FAKE\n  Accept: x', 'h:\n  Authorization: [REDACTED]\n  Accept: x'),
+            (r'GET /\nAuthorization: token FAKE', r'GET /\nAuthorization: [REDACTED]'),
+            ('{"Authorization": "Token FAKE", "url": "x"}', '{"Authorization": [REDACTED], "url": "x"}'),
+            ('preauthorization: reason visible', 'preauthorization: [REDACTED] visible'),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(session_masking.mask_secrets(raw), expected)
+
+    def test_secrets_in_escaped_text_and_plain_assignments_are_masked(self):
+        cases = (
+            (r'{"a": "{\"password\": \"FAKE one\", \"b\": \"visible\"}"}', r'{"a": "{\"password\": [REDACTED], \"b\": \"visible\"}"}'),
+            (r'{\\\"api_key\\\": \\\"FAKE\\\", x}', r'{\\\"api_key\\\": [REDACTED], x}'),
+            (r'{\"token\": \"FAKE \\\"FAKE\\\" FAKE\", x}', r'{\"token\": [REDACTED], x}'),
+            (r'{\"password\": 12345, x}', r'{\"password\": [REDACTED], x}'),
+            (r'export PASSWORD=\"FAKE two\" visible', r'export PASSWORD=[REDACTED] visible'),
+            (r'{\"password\": \"FAKE', r'{\"password\": [REDACTED]'),
+            ('AUTHORIZATION=Token FAKE\nvisible', 'AUTHORIZATION=[REDACTED]\nvisible'),
+            ('authorization = token FAKE visible', 'authorization = [REDACTED] visible'),
+            ('auth: token FAKE visible', 'auth: [REDACTED] visible'),
+            ('{"auth": token FAKE}', '{"auth": [REDACTED]'),
+            ('proxy_auth = Token\tFAKE\nvisible', 'proxy_auth = [REDACTED]\nvisible'),
+            ('auth: Digest a="u", response = "FAKE"\nvisible', 'auth: [REDACTED]\nvisible'),
+            ('Authorization:\n\ntoken FAKE\nvisible', 'Authorization:\n\n[REDACTED]\nvisible'),
+            ('auth: enabled password: "FAKE one" visible', 'auth: [REDACTED] password: [REDACTED] visible'),
+            ('auth: enabled ;password: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
+            ('auth: token FAKE,password: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
+            (r'auth: token FAKE\npassword: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
+            ('auth: Digest a=1, password="FAKE\nFAKE" visible', 'auth: [REDACTED]password=[REDACTED] visible'),
+            ('Authorization:\n\nDigest a=1, password="FAKE\nFAKE', 'Authorization:\n\n[REDACTED]password=[REDACTED]'),
+            ('feat(auth): visible words by author: visible', 'feat(auth): visible words by author: visible'),
+            ('AUTHORIZATION="Token FAKE" visible', 'AUTHORIZATION=[REDACTED] visible'),
+            ('if authorization == "x": pass', 'if authorization =[REDACTED] "x": pass'),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(session_masking.mask_secrets(raw), expected)
+
+    def test_authorization_inside_escaped_json_stops_at_its_own_delimiter(self):
+        text = 'curl -H "Authorization: Digest a=\\"FAKE\\", b=\\"FAKE\\"" https://visible'
+        for depth in range(3):
+            with self.subTest(depth=depth):
+                masked = session_masking.mask_secrets(text)
+                self.assertNotIn("FAKE", masked)
+                self.assertIn("https://visible", masked)
+            text = json.dumps({"command": text})
+
+    def test_call_arguments_are_masked_once_as_decoded_strings_and_fields(self):
+        arguments = {
+            "command": "Authorization: Token FAKE\nX-Visible: yes\nCookie: a=FAKE\nHost: visible",
+            "argv": ["-H", "Authorization: token FAKE", "visible"],
+            "api_key": "FAKE", "token": {"nested": "FAKE"}, "password": 12345, "max_tokens": 7,
+        }
+        self.assertEqual(json.loads(session_masking.mask_json(json.dumps(arguments))), {
+            "command": "Authorization: [REDACTED]\nX-Visible: yes\nCookie: [REDACTED]\nHost: visible",
+            "argv": ["-H", "Authorization: [REDACTED]", "visible"],
+            "api_key": "[REDACTED]", "token": "[REDACTED]", "password": "[REDACTED]", "max_tokens": 7,
+        })
 
     def test_private_key_url_credentials_and_boundary_secret_are_masked(self):
         raw = (
@@ -50,31 +132,31 @@ class MaskingTests(unittest.TestCase):
             + "x" * 280
             + " token=BOUNDARY_SECRET_VALUE"
         )
-        masked = session_common.mask_and_shorten(raw)
+        masked = excerpt(raw)
         self.assertNotIn("alice", masked)
         self.assertNotIn("correct-horse", masked)
         self.assertNotIn("private-material", masked)
         self.assertNotIn("BOUNDARY_SECRET_VALUE", masked)
-        self.assertLessEqual(len(masked), session_common.MAX_EVIDENCE_CHARS)
+        self.assertLessEqual(len(masked), session_masking.MAX_EVIDENCE_CHARS)
 
     def test_centered_evidence_handles_casefold_expansion_and_whitespace(self):
         raw = "ß" * 500 + " 한글\n\tStraße context " + "tail " * 100
-        evidence = session_common.mask_and_shorten(raw, queries=("한글\nSTRASSE",))
+        evidence = excerpt(raw, queries=("한글\nSTRASSE",))
         self.assertIn("한글 Straße context", evidence)
-        self.assertLessEqual(len(evidence), session_common.MAX_EVIDENCE_CHARS)
+        self.assertLessEqual(len(evidence), session_masking.MAX_EVIDENCE_CHARS)
 
     def test_evidence_falls_back_to_masked_prefix_without_visible_query(self):
         raw = "prefix " * 100 + " token=SYNTHETIC_HIDDEN_VALUE " + "tail " * 100
-        prefix = session_common.mask_and_shorten(raw)
+        prefix = excerpt(raw)
         for queries in ((), ("SYNTHETIC_HIDDEN_VALUE",), ("tool-metadata-only",), ("",)):
             with self.subTest(queries=queries):
-                self.assertEqual(session_common.mask_and_shorten(raw, queries=queries), prefix)
+                self.assertEqual(excerpt(raw, queries=queries), prefix)
         self.assertEqual(prefix, raw[:299] + "…")
 
     def test_centered_evidence_masks_entire_source_before_selecting_window(self):
         secret = "SYNTHETIC_" + "x" * 800
         raw = "prefix " * 100 + " token=" + secret + " visible-target " + "tail " * 100
-        evidence = session_common.mask_and_shorten(raw, queries=(secret, "visible-target"))
+        evidence = excerpt(raw, queries=(secret, "visible-target"))
         self.assertIn("visible-target", evidence)
         self.assertIn("token=[REDACTED]", evidence)
         self.assertNotIn("SYNTHETIC_", evidence)
@@ -83,7 +165,7 @@ class MaskingTests(unittest.TestCase):
             "prefix " * 100 + "-----BEGIN TEST PRIVATE KEY-----" + "secret-material " * 100
             + "-----END TEST PRIVATE KEY----- visible-target " + "tail " * 100
         )
-        evidence = session_common.mask_and_shorten(private_key, queries=("visible-target",))
+        evidence = excerpt(private_key, queries=("visible-target",))
         self.assertIn("[REDACTED_PRIVATE_KEY]", evidence)
         self.assertIn("visible-target", evidence)
         self.assertNotIn("secret-material", evidence)
@@ -92,21 +174,18 @@ class MaskingTests(unittest.TestCase):
         for raw in ("needle " + "x" * 700, "x" * 700 + " needle", "short needle"):
             for limit in (0, 1, 2, 3, 20, 300):
                 with self.subTest(raw=raw[:20], limit=limit):
-                    evidence = session_common.mask_and_shorten(raw, limit, queries=("needle",))
+                    evidence = excerpt(raw, limit, queries=("needle",))
                     self.assertLessEqual(len(evidence), limit)
                     if limit >= 20:
                         self.assertIn("needle", evidence)
                     if len(raw) <= limit:
                         self.assertEqual(evidence, raw)
 
-    def test_metadata_helper_preserves_string_api_and_limits(self):
-        helper = session_common
+    def test_excerpt_metadata_reports_shortening_within_limits(self):
         for limit in [-1, 0, 1, 2, 3, 10, 300]:
             for text in ["", "…", "needle " + "x" * 1000]:
                 with self.subTest(limit=limit, text_length=len(text)):
-                    evidence, truncated = helper.mask_and_shorten_with_metadata(
-                        text, limit, ("needle",))
-                    self.assertEqual(evidence, helper.mask_and_shorten(text, limit, ("needle",)))
+                    evidence, truncated = session_masking.mask_and_shorten_with_metadata(text, limit, ("needle",))
                     self.assertLessEqual(len(evidence), max(0, limit))
                     self.assertEqual(truncated, len(text) > max(0, limit))
 

@@ -33,13 +33,15 @@ function parseThinkingLevel(value: unknown, onWarning: Warn): ThinkingLevel | un
   if (typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value)) {
     return value as ThinkingLevel;
   }
-  onWarning(`Invalid thinkingLevel '${String(value)}'; omitting the thinking level.`);
+  // Only strings are echoed: converting another JSON value to text can throw.
+  const shown = typeof value === "string" ? ` '${value}'` : "";
+  onWarning(`Invalid thinkingLevel${shown}; omitting the thinking level.`);
   return undefined;
 }
 
 export function resolveConfig(
   settings: unknown,
-  onWarning: Warn = (message) => console.warn(`[pi-compaction-model] ${message}`),
+  onWarning: Warn,
 ): CompactionModelConfig | null {
   const raw = isRecord(settings) ? settings.compactionModel : undefined;
   if (raw === undefined) return null;

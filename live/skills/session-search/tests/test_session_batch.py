@@ -5,13 +5,16 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from collections import Counter
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 from support import (
-    SEARCH_SCRIPT as SCRIPT, cli_args, fixture_tree, header, message, session_common, session_search, write_session,
+    SEARCH_SCRIPT as SCRIPT, cli_args, fixture_tree, header, message, session_common, session_search,
+    skill_envelope, write_session,
 )
 
 
@@ -146,6 +149,56 @@ class SessionBatchTests(unittest.TestCase):
             self.assertEqual(json.loads(invalid.stdout)['error']['code'], 'INVALID_ARGUMENT')
             self.assertNotIn('DO_NOT_ECHO', invalid.stdout + invalid.stderr)
             self.assertEqual(invalid.stderr, '')
+
+    def test_summary_keys_hide_recorded_text_that_is_not_an_identifier(self):
+        private = "PRIVATE/path"
+        stamp = "2026-08-14T00:00:00Z"
+
+        def failure(entry_id, tool):
+            return message(entry_id, None, stamp, "toolResult", [], toolCallId=entry_id, toolName=tool, isError=True)
+
+        entries = [
+            message("role", None, stamp, private, "x"),
+            message("object-role", None, stamp, {"path": private}, "x"),
+            message("call", None, stamp, "assistant", [
+                {"type": "toolCall", "id": "1", "name": {"path": private}, "arguments": {}},
+                {"type": "toolCall", "id": "2", "name": "MCP__Server.Tool", "arguments": {}},
+                {"type": "toolCall", "id": "3", "name": "read", "arguments": {"path": "/s/My Skill/SKILL.md"}},
+            ]),
+            message("skill", None, stamp, "user", skill_envelope(private, "/s/a/SKILL.md")),
+            failure("e1", private + "-one"), failure("e2", private + "-two"),
+            message("nested", None, stamp, "toolResult", [], toolCallId="n", toolName="codemode", isError=False,
+                    nestedCalls={"complete": True, "calls": [
+                        {"id": "c", "name": private, "arguments": {}, "status": "ok"}]}),
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root, project = Path(temp) / "sessions", Path(temp) / "project"
+            project.mkdir()
+            write_session(root / "a.jsonl", header("a", project), entries)
+            single = session_search.aggregate(self.args(root, project), now=self.NOW)
+            batch = self.batch(root, project, [{}, {"tool": [private + "-one"]}])
+        for output in (single, batch):
+            self.assertNotIn("private", json.dumps(output).casefold())
+        summary = single["summary"]
+        self.assertEqual(batch["batches"][0]["summary"], summary)
+        self.assertEqual(summary["roles"], {"assistant": 1, "toolresult": 3, "unknown": 2, "user": 1})
+        self.assertEqual(summary["tool_calls"], {"mcp__server.tool": 1, "read": 1, "unknown": 2})
+        self.assertEqual(summary["tool_errors"], {"unknown": 2})
+        self.assertEqual(summary["tool_error_sessions"], {"unknown": 1})
+        self.assertEqual(summary["direct_skill_calls"], {"unknown": 1})
+        self.assertEqual(summary["skill_file_read_attempts"], {"my skill": 1})
+        # Filters still compare the recorded name.
+        self.assertEqual(batch["batches"][1]["summary"]["tool_errors"], {"unknown": 1})
+
+    def test_summary_key_accepts_identifiers_only(self):
+        for name in ("read", "web_search", "mcp__a-b.c", "도구", "cafe\u0301", "हिन्दी", "x" * 64):
+            with self.subTest(name=name):
+                self.assertEqual(session_search.summary_key(name, 64), name)
+        for name in ("", "a/b", "a\\b", "c:", "k=v", "a@b", '"q"', "a b", ".hidden", "end.", "a\nb", "a\u202eb",
+                     "a\u200bb", "\u0301a", "\ud800", "x" * 65, "ß" * 33):
+            with self.subTest(name=name):
+                self.assertEqual(session_search.summary_key(name, 64), "unknown")
+        self.assertEqual(session_search.summary_key("My Skill", 64, spaces=True), "my skill")
 
 
 if __name__ == '__main__':

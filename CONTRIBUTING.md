@@ -7,9 +7,8 @@ For a proposed change:
 1. Explain the recurring problem and the observable improvement.
 2. Keep each skill or extension small, self-contained, and inspectable.
 3. Document invocation, side effects, platform assumptions, and any required setup.
-4. Keep credentials, private data, absolute machine paths, and generated dependencies out of the repository.
-5. Run the checks appropriate to the changed resource below; distinguish offline results from live Pi/provider verification.
-6. Prefer adapting a resource in your own fork when the desired behavior is personal or highly specific.
+4. Keep credentials and private data out of the repository.
+5. Prefer adapting a resource in your own fork when the desired behavior is personal or highly specific.
 
 The [harness-minimalism principles](https://github.com/MDGChamomile/MDGChamomile/blob/main/PRINCIPLE.md) are maintained in the MDGChamomile repository; propose changes to the principles at the canonical source.
 
@@ -17,77 +16,48 @@ The [harness-minimalism principles](https://github.com/MDGChamomile/MDGChamomile
 
 Create your contribution branch from the latest `updates` branch, and select
 `updates` as the base branch when opening a pull request. GitHub may suggest
-`main` because it is the repository's default branch; please change the base
-to `updates` before submitting.
+`main` because it is the repository's default branch; validation fails for PRs
+that target `main` from any branch other than this repository's `updates`.
 
-### External contributions
-
-Fork the repository and clone your fork. In a fresh clone, where `origin` points
-to your fork and `upstream` has not yet been added:
+In a fresh clone of your fork, where `origin` points to your fork:
 
 ```bash
 git remote add upstream https://github.com/MDGChamomile/pi-agent-kit.git
 git fetch upstream updates
 git switch --no-track -c my-change upstream/updates
-# Make your change, run the relevant checks below, and commit only intended files.
+# Make your change, run the checks below, and commit only intended files.
 git push -u origin my-change
 ```
 
-Open a PR from your fork's `my-change` branch to this repository's `updates`,
-not your fork's `updates` or this repository's default `main`. Use the
-[PR template](.github/pull_request_template.md) to explain the Summary,
-Verification, and Risk. If you accidentally target `main`, change the base to
-`updates` and review the resulting diff and checks again.
+Use the [PR template](.github/pull_request_template.md) to explain the Summary,
+Verification, and Risk. External contributors do not need to merge `main`,
+synchronize release history, or perform releases.
 
-External contributors do not need to merge `main`, synchronize release history,
-or perform releases; those are maintainer responsibilities.
+Both `main` and `updates` require PRs; `updates` also requires passing validation. Maintainers fix and
+verify review findings, or decline them with a reason, before resolving their
+threads.
 
-### Branch protection and review
+Eligible PRs targeting `updates` receive automatic Pullfrog reviews. PR content
+is shared with that external review service; do not include credentials or
+private data. Pullfrog only comments; it does not modify, approve, or merge PRs.
+See the [review policy](.github/PULLFROG.md).
 
-Both `main` and `updates` require PRs. Do not push directly to them, rewrite
-their history, or bypass protection. The current merge method is a merge commit;
-the [live GitHub rules](https://github.com/MDGChamomile/pi-agent-kit/rules) and
-repository merge settings are authoritative if configuration changes.
+## Verification
 
-The required checks for `updates` are currently `skills` and
-`pi-compaction-model`, defined in the
-[validation workflow](.github/workflows/live-validation.yml). Before merging,
-maintainers verify the latest PR head, applicable required checks, and review
-conversations. Findings must be fixed and verified or declined with a reason
-before their threads are resolved; unresolved issues must not be closed merely
-to unblock merging.
+```bash
+python3 -B .github/scripts/check.py          # checks for files changed from updates
+python3 -B .github/scripts/check.py --all    # every group
+```
 
-The validation workflow tests PRs on GitHub's generated test-merge commit and
-runs on pushes to `main` and `updates`, without path filters. Other branch and
-tag pushes do not start it; open a PR for remote validation. Release PRs from
-`updates` to `main` still have both push and PR validation.
+Python checks need Python 3.10+. The `pi-compaction-model` group needs the Bun
+version from its `package.json` and `bun install --frozen-lockfile` in that
+directory, which accesses the package registry. For behavior changes, add a
+regression test. For skill wording changes, use the skill's behavior
+evaluations where it has them.
 
-Eligible PRs targeting `updates` receive automatic Pullfrog reviews, including
-external contributions. PR content is shared with that external review service;
-do not include credentials or private data. Pullfrog reviews only: it does not
-modify code, approve PRs, or merge them. A successful review-run check means the
-run completed, not that the PR was approved. Maintainers assess findings and
-perform any changes and merges. See the [review policy](.github/PULLFROG.md).
-
-## Verification entry points
-
-Use the smallest relevant set of checks. For prose-only changes, review examples, relative links, and consistency with the source; do not make model calls just to validate wording. Run the skill metadata check for `SKILL.md` changes. For behavior changes, add a regression test and run the affected resource's offline suite. Pi Subagent changes belong in its independent repository; use the verification instructions there.
-
-The commands below match the relevant `live-validation` entry points. Python checks need Python 3.10+; CI also runs the session-search suite on the latest stable Python. Install development dependencies only when needed; those installation commands may access package registries.
-
-| Changed area | Working directory | Setup | Offline verification |
-| --- | --- | --- | --- |
-| Skill frontmatter or maintained Markdown relative links | Repository root | None | `python3 -B .github/scripts/validate_skills.py` |
-| Skill validator or its CI step | Repository root | None | `python3 -B -m unittest discover -s .github/scripts -p 'test_*.py' -v`, then the metadata check above |
-| Session search / recall | `live/skills/session-search` | None | `python3 -B -m unittest discover -s tests -v` |
-| Compaction model extension | `live/extensions/pi-compaction-model` | Bun version from `packageManager` in `package.json`; `bun install --frozen-lockfile` | `bun run check` |
-
-For Pi Subagent, contribute and verify in [its repository](https://github.com/MDGChamomile/pi-subagent/blob/main/CONTRIBUTING.md); its runtime source, companion skill, test dependencies, and release workflow are no longer maintained in this kit. [Pi Jev](https://github.com/MDGChamomile/pi-jev) is discontinued and does not accept changes.
-
-The frontmatter check verifies opening/closing delimiters and non-empty required fields inside them. The same command checks relative Markdown links in every Markdown file under `live/` (excluding installed `node_modules`), in the maintained root and GitHub documents selected by the [validator](.github/scripts/validate_skills.py); it is not a complete YAML schema validator or a general Markdown linter.
-
-See the [compaction guide](live/extensions/pi-compaction-model/README.md#development) for its pinned test environment. For deep-plan workflow changes, select relevant scenarios from its [behavior evaluations](live/skills/deep-plan/references/behavior-evals.md). Report any checks you could not run.
-
-Live model/web smoke tests and evaluations are opt-in, can disclose supplied content, and consume provider usage. Obtain applicable authorization before running them; neither a documentation change nor an offline test pass establishes real-provider compatibility. Do not install repository changes into an active Pi environment merely to validate a contribution.
+Live model or web evaluations are opt-in, can disclose supplied content, and
+consume provider usage; obtain authorization before running them. Do not
+install repository changes into an active Pi environment merely to validate a
+contribution.
 
 Substantial additions or behavior changes should start with an issue. By contributing, you agree that your contribution is licensed under the repository's MIT License.

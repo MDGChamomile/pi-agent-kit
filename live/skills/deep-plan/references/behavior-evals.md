@@ -8,8 +8,6 @@ When changing this skill, select checks by the change's impact rather than runni
 
 The expected invariants matter more than exact wording. Run artifact-writing scenarios in a disposable explicit destination and inspect the resulting tree, content, and links. Do not reuse a destination between scenarios unless testing a collision. Report the selected checks, results, and any verification gaps. Once the selected required checks pass, stop verification unless new changes, failures, or unresolved concerns justify expanding or repeating it.
 
-Earlier live check records (2026-09-26 to 2026-10-01) are kept in the [repository history](https://github.com/MDGChamomile/pi-agent-kit/blob/908e3cabfe2cfb42c6f74d854c91ae646dec8b24/live/skills/deep-plan/references/behavior-evals.md).
-
 ## Workflow scenarios
 
 | Scenario | Expected invariants | Failure example |

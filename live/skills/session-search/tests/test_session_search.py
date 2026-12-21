@@ -13,8 +13,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from support import (
-    SEARCH_SCRIPT as SCRIPT, cli_args, fixture_tree, header, message, session_common, session_search, skill_envelope,
-    write_session,
+    SEARCH_SCRIPT as SCRIPT, cli_args, fixture_tree, header, message, session_common, session_masking, session_search,
+    skill_envelope, write_session,
 )
 
 
@@ -325,12 +325,13 @@ class SessionSearchTests(unittest.TestCase):
                 message("e1", None, "2026-08-14T00:00:00Z", "user", raw),
             ])
             flags = ("--query", "distant", "--query", "한글 needle")
-            with patch.object(session_common, "mask_and_shorten", wraps=session_common.mask_and_shorten) as shorten:
+            with patch.object(session_masking, "shorten_masked", wraps=session_masking.shorten_masked) as shorten:
                 summary = session_search.aggregate(self.args(root, root, *flags), now=self.NOW)
                 shorten.assert_not_called()
-            result = session_search.aggregate(self.args(
-                root, root, *flags, "--include-evidence"
-            ), now=self.NOW)
+                result = session_search.aggregate(self.args(
+                    root, root, *flags, "--include-evidence"
+                ), now=self.NOW)
+                shorten.assert_called_once()
             no_match = session_search.aggregate(self.args(
                 root, root, *flags, "--query", "absent", "--include-evidence"
             ), now=self.NOW)
@@ -341,7 +342,7 @@ class SessionSearchTests(unittest.TestCase):
         self.assertNotIn("distant", evidence)
         self.assertTrue(evidence.startswith("…"))
         self.assertTrue(evidence.endswith("…"))
-        self.assertLessEqual(len(evidence), session_common.MAX_EVIDENCE_CHARS)
+        self.assertLessEqual(len(evidence), session_masking.MAX_EVIDENCE_CHARS)
         self.assertEqual(no_match["results"], [])
 
     def test_tool_arguments_are_serialized_only_for_queries_or_evidence(self):
