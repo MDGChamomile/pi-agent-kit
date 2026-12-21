@@ -7,7 +7,10 @@ This is a lightweight repository check, not a general YAML schema validator.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+
+REQUIRED_DOCUMENTS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", ".github/PULLFROG.md")
 
 
 def has_required_frontmatter(text: str) -> bool:
@@ -64,9 +67,8 @@ def validate_relative_links(documents: list[Path]) -> list[str]:
     return failures
 
 
-def validate_skills(root: Path) -> list[str]:
+def validate_skills(skills: list[Path]) -> list[str]:
     failures = []
-    skills = sorted(root.glob("**/SKILL.md"))
     for skill in skills:
         text = skill.read_text(encoding="utf-8")
         if not has_required_frontmatter(text):
@@ -74,21 +76,25 @@ def validate_skills(root: Path) -> list[str]:
     return failures + validate_relative_links(skills)
 
 
-def resource_documents(root: Path) -> list[Path]:
-    """Markdown under root other than SKILL.md, which validate_skills checks."""
-    return sorted(
-        path for path in root.rglob("*.md")
-        if path.name != "SKILL.md" and "node_modules" not in path.parts
-    )
+def markdown_documents(root: Path) -> list[Path]:
+    """Tracked and new Markdown files, without ignored files such as local records and dependencies."""
+    output = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.md"],
+        cwd=root, check=True, capture_output=True, text=True,
+    ).stdout
+    paths = (root / name for name in output.split("\0") if name)
+    return sorted({path for path in paths if path.is_file() and not path.is_symlink()})
+
+
+def main(root: Path) -> list[str]:
+    documents = markdown_documents(root)
+    skills = [path for path in documents if path.name == "SKILL.md" and path.is_relative_to(root / "live/skills")]
+    failures = [f"missing document: {name}" for name in REQUIRED_DOCUMENTS if root / name not in documents]
+    failures += validate_skills(skills)
+    return failures + validate_relative_links([path for path in documents if path not in skills])
 
 
 if __name__ == "__main__":
-    root = Path(".")
-    failures = validate_skills(root / "live/skills")
-    failures += validate_relative_links(
-        [root / name for name in (
-            "README.md", "AGENTS.md", "CONTRIBUTING.md", ".github/PULLFROG.md",
-        )] + resource_documents(root / "live")
-    )
-    if failures:
-        raise SystemExit("\n".join(failures))
+    problems = main(Path("."))
+    if problems:
+        raise SystemExit("\n".join(problems))

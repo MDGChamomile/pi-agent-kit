@@ -239,7 +239,8 @@ class SessionRecallTests(unittest.TestCase):
             ])
             result = session_recall.find_output(args, self.NOW)
         self.assertEqual([item["matched_terms"] for item in result["candidates"]], [2, 1])
-        for values in ([], ["한"], ["x" * 101], [str(i) * 2 for i in range(9)]):
+        self.assertEqual(session_recall.normalize_terms(["ß"]), ("ss",))
+        for values in ([], ["한"], ["x" * 101], ["ß" * 51], [str(i) * 2 for i in range(9)]):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 session_recall.normalize_terms(values)
 

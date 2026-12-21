@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from validate_skills import has_required_frontmatter, resource_documents, validate_relative_links, validate_skills
+from validate_skills import REQUIRED_DOCUMENTS, has_required_frontmatter, main, validate_relative_links, validate_skills
 
 
 class SkillValidationTests(unittest.TestCase):
@@ -65,9 +66,9 @@ class SkillValidationTests(unittest.TestCase):
                 '[remote](https://example.test/reference)\n'
             )
             skill.write_text(text, encoding='utf-8')
-            self.assertEqual(validate_skills(root), [])
+            self.assertEqual(validate_skills([skill]), [])
             skill.write_text(text + '[missing](missing.md)\n', encoding='utf-8')
-            self.assertEqual(validate_skills(root), [f'broken link: {skill} -> missing.md'])
+            self.assertEqual(validate_skills([skill]), [f'broken link: {skill} -> missing.md'])
 
     def test_checks_relative_links_in_root_documents(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -91,23 +92,29 @@ class SkillValidationTests(unittest.TestCase):
                 [f'broken link: {document} -> missing.md'],
             )
 
-    def test_resource_documents_skip_skill_files_and_installed_dependencies(self):
+    def test_checks_tracked_and_new_documents_but_not_ignored_ones(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for relative in (
-                'skills/synthetic/SKILL.md',
-                'skills/synthetic/README.md',
-                'skills/synthetic/references/guide.md',
-                'extensions/synthetic/README.md',
-                'extensions/synthetic/node_modules/dependency/README.md',
-            ):
+            subprocess.run(['git', 'init', '-q', temp], check=True)
+            for relative, text in {
+                **{name: '# Synthetic\n' for name in REQUIRED_DOCUMENTS},
+                '.gitignore': 'node_modules/\n/live/skills/synthetic/records/\n',
+                'live/skills/synthetic/SKILL.md': '# No frontmatter\n',
+                'live/skills/synthetic/records/PLAN.md': '[old](gone.md)\n',
+                'live/extensions/synthetic/node_modules/dependency/README.md': '[dependency](gone.md)\n',
+                'deleted.md': '[deleted](gone.md)\n',
+            }.items():
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('# Synthetic\n', encoding='utf-8')
-            self.assertEqual(resource_documents(root), [
-                root / 'extensions/synthetic/README.md',
-                root / 'skills/synthetic/README.md',
-                root / 'skills/synthetic/references/guide.md',
+                path.write_text(text, encoding='utf-8')
+            subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+            (root / 'deleted.md').unlink()
+            (root / 'AGENTS.md').unlink()
+            (root / 'NEW.md').write_text('[new](gone.md)\n', encoding='utf-8')
+            self.assertEqual(main(root), [
+                'missing document: AGENTS.md',
+                f"invalid frontmatter: {root / 'live/skills/synthetic/SKILL.md'}",
+                f"broken link: {root / 'NEW.md'} -> gone.md",
             ])
 
 
