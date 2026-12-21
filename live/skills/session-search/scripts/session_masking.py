@@ -33,7 +33,8 @@ MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Either form stops before a secret name, so that the rules below still mask its value.
     (re.compile(
         r"""((?:auth["']?\s*[:=]|(?<![a-z])authorization["']?\s*:|authorization["']?\s*=)\s*)[a-z][\w-]*[ \t]+"""
-        rf"""(?![:=]\s)(?:(?![\w-]*{SECRET_LABEL})[\w-]+[ \t]*=[^\r\n]*|(?:(?!{SECRET_LABEL})[^\s"'`])+)""", re.I,
+        rf"""(?![:=]\s)(?:(?![\w-]*{SECRET_LABEL})[\w-]+[ \t]*=(?:(?!{SECRET_LABEL})[^\r\n])*"""
+        rf"""|(?:(?!{SECRET_LABEL})[^\s"'`])+)""", re.I,
     ), r"\1[REDACTED]"),
     # JSON or shell text inside another JSON string: \"password\": \"...\" and password=\"...\".
     # The value ends at the same escaped delimiter; deeper escapes belong to the value.

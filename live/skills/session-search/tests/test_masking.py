@@ -94,6 +94,8 @@ class MaskingTests(unittest.TestCase):
             ('auth: enabled ;password: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
             ('auth: token FAKE,password: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
             (r'auth: token FAKE\npassword: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
+            ('auth: Digest a=1, password="FAKE\nFAKE" visible', 'auth: [REDACTED]password=[REDACTED] visible'),
+            ('Authorization:\n\nDigest a=1, password="FAKE\nFAKE', 'Authorization:\n\n[REDACTED]password=[REDACTED]'),
             ('feat(auth): visible words by author: visible', 'feat(auth): visible words by author: visible'),
             ('AUTHORIZATION="Token FAKE" visible', 'AUTHORIZATION=[REDACTED] visible'),
             ('if authorization == "x": pass', 'if authorization =[REDACTED] "x": pass'),
