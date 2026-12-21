@@ -52,6 +52,17 @@ describe("resolveConfig", () => {
     expect(config).toEqual({ model: "provider/model", thinkingLevel: undefined });
     expect(warnings).toHaveLength(1);
   });
+
+  test("keeps the dedicated model when an invalid thinking level is not a string", () => {
+    for (const thinkingLevel of [5, false, ["low"], { toString: null }, [{ toString: null }]]) {
+      const warnings: string[] = [];
+      expect(resolveConfig(
+        { compactionModel: { model: "provider/model", thinkingLevel } },
+        (message) => warnings.push(message),
+      )).toEqual({ model: "provider/model", thinkingLevel: undefined });
+      expect(warnings).toEqual(["Invalid thinkingLevel; omitting the thinking level."]);
+    }
+  });
 });
 
 describe("isInstallTelemetryEnabled", () => {
