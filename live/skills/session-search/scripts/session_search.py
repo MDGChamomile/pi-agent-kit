@@ -10,6 +10,7 @@ import json
 import posixpath
 import re
 import sys
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -23,6 +24,9 @@ MAX_BATCH_FILTERS = 8
 MAX_BATCH_FILTER_CHARS = 4096
 MAX_BATCH_FILTER_VALUES = 32
 MAX_BATCH_FILTER_VALUE_CHARS = 256
+MAX_ROLE_KEY_CHARS = 64
+MAX_TOOL_KEY_CHARS = 128
+MAX_SKILL_KEY_CHARS = 64
 BATCH_FILTER_LIST_KEYS = ("query", "role", "tool", "skill")
 SKILL_ENVELOPE_RE = re.compile(
     r'\A<skill name="([^"\r\n]+)" location="([^"\r\n]+)">\r?\n'
@@ -387,16 +391,10 @@ def result_view(event: Event, queries: Iterable[str] = ()) -> dict[str, Any]:
         result["direct_skills"] = event.direct_skills
     if event.skill_file_read:
         result["skill_file_read"] = event.skill_file_read
-    evidence = event.evidence_raw
-    if event.kind in ("tool_call", "skill_file_read"):
-        # Call evidence is JSON. Mask each decoded string before escaping it
-        # again, including strings inside nested arguments. Keep search raw.
-        evidence = re.sub(
-            r'"(?:\\.|[^"\\])*"',
-            lambda match: json.dumps(session_common.mask_secrets(json.loads(match[0])), ensure_ascii=False),
-            evidence,
-        )
-    result["evidence"] = session_common.mask_and_shorten(evidence, queries=queries)
+    # Call evidence is JSON, or empty when the arguments were not usable. Search stays raw.
+    is_json = event.kind in ("tool_call", "skill_file_read") and event.evidence_raw
+    masked = session_common.mask_json(event.evidence_raw) if is_json else session_common.mask_secrets(event.evidence_raw)
+    result["evidence"] = session_common.shorten_masked(masked, session_common.MAX_EVIDENCE_CHARS, queries)[0]
     return result
 
 
@@ -467,6 +465,21 @@ def aggregate_filters(args: argparse.Namespace) -> list[EventFilters]:
     return filters
 
 
+def summary_key(name: str, limit: int, *, spaces: bool = False) -> str:
+    """Return a case-folded counter key, or "unknown" for a name that is not an identifier.
+
+    The default summary is shown without evidence consent, but recorded names can hold
+    paths or other text. Apply this only to counter keys: filters and call correlation
+    use the recorded name.
+    """
+    key = name.casefold()
+    is_mark = [unicodedata.category(char).startswith("M") for char in key]
+    valid = 0 < len(key) <= limit and not is_mark[0] and key.strip(" .") == key and all(
+        char.isalnum() or char in "_-." or (spaces and char == " ") or mark for char, mark in zip(key, is_mark)
+    )
+    return key if valid else "unknown"
+
+
 class EventAggregation:
     """Per-filter counters and optional evidence; parsing is shared by all filters."""
 
@@ -504,17 +517,19 @@ class EventAggregation:
                 if not self.session_matched:
                     self.session_matched = True
                     self.matched_sessions += 1
-                self.counters["roles"][event.role.casefold()] += 1
+                self.counters["roles"][summary_key(event.role, MAX_ROLE_KEY_CHARS)] += 1
             tool_name = event.tool_name
             if event.kind in {"tool_call", "skill_file_read"} and tool_name:
-                self.counters["tool_calls"][tool_name.casefold()] += 1
+                self.counters["tool_calls"][summary_key(tool_name, MAX_TOOL_KEY_CHARS)] += 1
             if event.is_error and tool_name:
-                tool_key = tool_name.casefold()
+                tool_key = summary_key(tool_name, MAX_TOOL_KEY_CHARS)
                 self.counters["tool_errors"][tool_key] += 1
                 if tool_key not in self.session_error_tools:
                     self.session_error_tools.add(tool_key)
                     self.counters["tool_error_sessions"][tool_key] += 1
-            self.counters["direct_skill_calls"].update(name.casefold() for name in event.direct_skills)
+            self.counters["direct_skill_calls"].update(
+                summary_key(name, MAX_SKILL_KEY_CHARS, spaces=True) for name in event.direct_skills
+            )
             read_skill = event.skill_file_read
             if read_skill:
                 counter = {
@@ -523,7 +538,7 @@ class EventAggregation:
                     "tool_result": "skill_file_read_successes",
                 }.get(event.kind)
                 if counter:
-                    self.counters[counter][read_skill.casefold()] += 1
+                    self.counters[counter][summary_key(read_skill, MAX_SKILL_KEY_CHARS, spaces=True)] += 1
             if self.result_limit:
                 self.result_sequence += 1
                 result_key = timestamp or session_common.MIN_UTC_DATETIME
