@@ -9,6 +9,7 @@ from typing import Any, Iterable
 MAX_EVIDENCE_CHARS = 300
 SECRET_NAME = r"(?:api[_-]?key|access[_-]?token|auth(?:orization)?|(?:set-)?cookie|password|passwd|secret|token)"
 SECRET_FIELD_RE = re.compile(SECRET_NAME + r"\Z", re.I)
+SECRET_LABEL = SECRET_NAME + r"""\\*["']?\s*[:=]"""
 AUTH_HEADER = r"(?:(?:proxy|x(?:-[a-z0-9]+)*)-)?authorization[ \t]*:[ \t]*"
 
 MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -27,8 +28,13 @@ MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)(https?://)([^\s/@:]+):([^\s/@]+)@"), r"\1[REDACTED]@"),
     # Header values can contain several cookies and folded continuation lines.
     (re.compile(r"(?im)(?<![\w-])((?:set-cookie|cookie)[ \t]*:[ \t]*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*"), r"\1[REDACTED]"),
-    # An unquoted assignment of "<scheme> <credential>", as in an .env or .ini file.
-    (re.compile(r"(authorization[ \t]*=[ \t]*)[a-z][\w-]*[ \t]+[^\s\"'`]+", re.I), r"\1[REDACTED]"),
+    # Other unquoted "<scheme> <credential>" values: auth: token ..., an .env assignment, or a
+    # value below its label. A parameter list, as in Digest, is masked to the end of its line.
+    # Either form stops before a secret name, so that the rules below still mask its value.
+    (re.compile(
+        r"""((?:auth["']?\s*[:=]|(?<![a-z])authorization["']?\s*:|authorization["']?\s*=)\s*)[a-z][\w-]*[ \t]+"""
+        rf"""(?![:=]\s)(?:(?![\w-]*{SECRET_LABEL})[\w-]+[ \t]*=[^\r\n]*|(?:(?!{SECRET_LABEL})[^\s"'`])+)""", re.I,
+    ), r"\1[REDACTED]"),
     # JSON or shell text inside another JSON string: \"password\": \"...\" and password=\"...\".
     # The value ends at the same escaped delimiter; deeper escapes belong to the value.
     (re.compile(
@@ -39,8 +45,9 @@ MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # An unterminated quoted value is masked through the end of the input.
     (re.compile(
         rf'''(["']?{SECRET_NAME}["']?\s*[:=]\s*)'''
-        # Keep the closing delimiter that follows a header masked above.
-        r'''(?:\[REDACTED\](?=[`\\])|"(?:\\.|[^"\\])*(?:"|\\?$)|'(?:\\.|[^'\\])*(?:'|\\?$)|[^"'\s,;}]+)''',
+        # Keep the closing delimiter or secret name that follows a value masked above.
+        rf'''(?:\[REDACTED\](?=[`\\]|{SECRET_LABEL})'''
+        r'''|"(?:\\.|[^"\\])*(?:"|\\?$)|'(?:\\.|[^'\\])*(?:'|\\?$)|[^"'\s,;}]+)''',
         re.I | re.S,
     ), r"\1[REDACTED]"),
     (re.compile(r"(?i)([?&](?:api[_-]?key|access[_-]?token|auth|password|secret|token)=)[^&#\s]+"), r"\1[REDACTED]"),
