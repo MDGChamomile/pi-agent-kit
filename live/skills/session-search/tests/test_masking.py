@@ -1,4 +1,5 @@
 """Evidence is masked in full before it is normalized and shortened."""
+import json
 import unittest
 
 from support import session_common
@@ -42,6 +43,54 @@ class MaskingTests(unittest.TestCase):
                 self.assertNotIn('FAKE_', evidence)
                 self.assertIn('[REDACTED]', evidence)
                 self.assertIn('Visible: keep-me', evidence)
+
+    def test_authorization_is_masked_to_its_boundary_for_any_scheme(self):
+        cases = (
+            ('curl -H "Authorization: token FAKE" https://x -v', 'curl -H "Authorization: [REDACTED]" https://x -v'),
+            ("curl -H 'Authorization: Digest username=\"FAKE\", response = \"FAKE\"' x", "curl -H 'Authorization: [REDACTED]' x"),
+            (r'curl -H "Authorization: Digest a=\"FAKE\", b=\"FAKE\"" x', 'curl -H "Authorization: [REDACTED]" x'),
+            ('Use `Authorization: token FAKE` here', 'Use `Authorization: [REDACTED]` here'),
+            ('Proxy-Authorization: ApiKey FAKE', 'Proxy-Authorization: [REDACTED]'),
+            ('X-Goog-Authorization: Token FAKE', 'X-Goog-Authorization: [REDACTED]'),
+            ('Authorization: AWS4-HMAC-SHA256 Credential=FAKE, Signature=FAKE', 'Authorization: [REDACTED]'),
+            ('Authorization: Digest a="u"; response = "FAKE"', 'Authorization: [REDACTED]'),
+            (r'Authorization: Digest a="x\"y", b="FAKE"', 'Authorization: [REDACTED]'),
+            ('Authorization: Digest a="FAKE', 'Authorization: [REDACTED]'),
+            ('Authorization: Token "FAKE"', 'Authorization: [REDACTED]'),
+            ('{Authorization: `token FAKE`}', '{Authorization: [REDACTED]'),
+            # Evidence recorded by an earlier version may already be half masked.
+            ('Authorization: [REDACTED] FAKE', 'Authorization: [REDACTED]'),
+            ('Authorization: Token\r\n\tFAKE\nHost: x', 'Authorization: [REDACTED]\nHost: x'),
+            ('Authorization:\r\n Token FAKE\nHost: x', 'Authorization:[REDACTED]\nHost: x'),
+            ('h:\n  Authorization: token FAKE\n  Accept: x', 'h:\n  Authorization: [REDACTED]\n  Accept: x'),
+            (r'GET /\nAuthorization: token FAKE', r'GET /\nAuthorization: [REDACTED]'),
+            ('{"Authorization": "Token FAKE", "url": "x"}', '{"Authorization": [REDACTED], "url": "x"}'),
+            ('preauthorization: reason visible', 'preauthorization: [REDACTED] visible'),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(session_common.mask_secrets(raw), expected)
+
+    def test_authorization_inside_escaped_json_stops_at_its_own_delimiter(self):
+        text = 'curl -H "Authorization: Digest a=\\"FAKE\\", b=\\"FAKE\\"" https://visible'
+        for depth in range(3):
+            with self.subTest(depth=depth):
+                masked = session_common.mask_secrets(text)
+                self.assertNotIn("FAKE", masked)
+                self.assertIn("https://visible", masked)
+            text = json.dumps({"command": text})
+
+    def test_call_arguments_are_masked_once_as_decoded_strings_and_fields(self):
+        arguments = {
+            "command": "Authorization: Token FAKE\nX-Visible: yes\nCookie: a=FAKE\nHost: visible",
+            "argv": ["-H", "Authorization: token FAKE", "visible"],
+            "api_key": "FAKE", "token": {"nested": "FAKE"}, "password": 12345, "max_tokens": 7,
+        }
+        self.assertEqual(json.loads(session_common.mask_json(json.dumps(arguments))), {
+            "command": "Authorization: [REDACTED]\nX-Visible: yes\nCookie: [REDACTED]\nHost: visible",
+            "argv": ["-H", "Authorization: [REDACTED]", "visible"],
+            "api_key": "[REDACTED]", "token": "[REDACTED]", "password": "[REDACTED]", "max_tokens": 7,
+        })
 
     def test_private_key_url_credentials_and_boundary_secret_are_masked(self):
         raw = (

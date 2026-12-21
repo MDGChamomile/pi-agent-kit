@@ -387,16 +387,10 @@ def result_view(event: Event, queries: Iterable[str] = ()) -> dict[str, Any]:
         result["direct_skills"] = event.direct_skills
     if event.skill_file_read:
         result["skill_file_read"] = event.skill_file_read
-    evidence = event.evidence_raw
-    if event.kind in ("tool_call", "skill_file_read"):
-        # Call evidence is JSON. Mask each decoded string before escaping it
-        # again, including strings inside nested arguments. Keep search raw.
-        evidence = re.sub(
-            r'"(?:\\.|[^"\\])*"',
-            lambda match: json.dumps(session_common.mask_secrets(json.loads(match[0])), ensure_ascii=False),
-            evidence,
-        )
-    result["evidence"] = session_common.mask_and_shorten(evidence, queries=queries)
+    # Call evidence is JSON, or empty when the arguments were not usable. Search stays raw.
+    is_json = event.kind in ("tool_call", "skill_file_read") and event.evidence_raw
+    masked = session_common.mask_json(event.evidence_raw) if is_json else session_common.mask_secrets(event.evidence_raw)
+    result["evidence"] = session_common.shorten_masked(masked, session_common.MAX_EVIDENCE_CHARS, queries)[0]
     return result
 
 
