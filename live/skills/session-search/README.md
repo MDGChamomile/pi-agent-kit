@@ -185,7 +185,7 @@ python3 ~/.pi/agent/skills/session-search/scripts/session_recall.py find \
   --term authentication --term cache
 ```
 
-Each `--term` is a case-insensitive literal alternative (OR), not part of one exact phrase. Leading and trailing whitespace is trimmed; internal spaces, tabs, and newlines are preserved and must match the message literally. Supply one to eight distinct terms of 2–100 characters. Candidate ranking first favors the number of distinct terms found, then matching message count and recency. The output contains ranks and match counts but no session ID, path, cwd, query text, or conversation snippet.
+Each `--term` is a case-insensitive literal alternative (OR), not part of one exact phrase. Leading and trailing whitespace is trimmed; internal spaces, tabs, and newlines are preserved and must match the message literally. Supply one to eight distinct terms of 2–100 characters, counted after trimming and Unicode case folding (`ß` counts as two). Candidate ranking first favors the number of distinct terms found, then matching message count and recency. The output contains ranks and match counts but no session ID, path, cwd, query text, or conversation snippet.
 
 After explicit evidence approval, recall one candidate by rank using the same terms and scope:
 
