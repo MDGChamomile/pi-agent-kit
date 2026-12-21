@@ -71,6 +71,23 @@ class MaskingTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(session_common.mask_secrets(raw), expected)
 
+    def test_secrets_in_escaped_text_and_plain_assignments_are_masked(self):
+        cases = (
+            (r'{"a": "{\"password\": \"FAKE one\", \"b\": \"visible\"}"}', r'{"a": "{\"password\": [REDACTED], \"b\": \"visible\"}"}'),
+            (r'{\\\"api_key\\\": \\\"FAKE\\\", x}', r'{\\\"api_key\\\": [REDACTED], x}'),
+            (r'{\"token\": \"FAKE \\\"FAKE\\\" FAKE\", x}', r'{\"token\": [REDACTED], x}'),
+            (r'{\"password\": 12345, x}', r'{\"password\": [REDACTED], x}'),
+            (r'export PASSWORD=\"FAKE two\" visible', r'export PASSWORD=[REDACTED] visible'),
+            (r'{\"password\": \"FAKE', r'{\"password\": [REDACTED]'),
+            ('AUTHORIZATION=Token FAKE\nvisible', 'AUTHORIZATION=[REDACTED]\nvisible'),
+            ('authorization = token FAKE visible', 'authorization = [REDACTED] visible'),
+            ('AUTHORIZATION="Token FAKE" visible', 'AUTHORIZATION=[REDACTED] visible'),
+            ('if authorization == "x": pass', 'if authorization =[REDACTED] "x": pass'),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(session_common.mask_secrets(raw), expected)
+
     def test_authorization_inside_escaped_json_stops_at_its_own_delimiter(self):
         text = 'curl -H "Authorization: Digest a=\\"FAKE\\", b=\\"FAKE\\"" https://visible'
         for depth in range(3):

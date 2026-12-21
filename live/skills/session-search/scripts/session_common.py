@@ -40,6 +40,14 @@ MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)(https?://)([^\s/@:]+):([^\s/@]+)@"), r"\1[REDACTED]@"),
     # Header values can contain several cookies and folded continuation lines.
     (re.compile(r"(?im)(?<![\w-])((?:set-cookie|cookie)[ \t]*:[ \t]*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*"), r"\1[REDACTED]"),
+    # An unquoted assignment of "<scheme> <credential>", as in an .env or .ini file.
+    (re.compile(r"(authorization[ \t]*=[ \t]*)[a-z][\w-]*[ \t]+[^\s\"'`]+", re.I), r"\1[REDACTED]"),
+    # JSON or shell text inside another JSON string: \"password\": \"...\" and password=\"...\".
+    # The value ends at the same escaped delimiter; deeper escapes belong to the value.
+    (re.compile(
+        rf"""({SECRET_NAME}(?:\\*["'])?\s*[:=]\s*)(\\+["'])(?:(?!(?<!\\)\2).)*(?:\2|\Z)""", re.I | re.S,
+    ), r"\1[REDACTED]"),
+    (re.compile(rf"""({SECRET_NAME}\\+["']\s*[:=]\s*)(?!\[REDACTED\])[^\s"'\\,;}}\]]+""", re.I), r"\1[REDACTED]"),
     # Quoted values may contain whitespace, separators, and escaped quotes.
     # An unterminated quoted value is masked through the end of the input.
     (re.compile(
