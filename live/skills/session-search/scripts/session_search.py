@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 import session_common
+import session_masking
 
 DEFAULT_LIMIT = 20
 MAX_BATCH_FILTERS = 8
@@ -393,8 +394,8 @@ def result_view(event: Event, queries: Iterable[str] = ()) -> dict[str, Any]:
         result["skill_file_read"] = event.skill_file_read
     # Call evidence is JSON, or empty when the arguments were not usable. Search stays raw.
     is_json = event.kind in ("tool_call", "skill_file_read") and event.evidence_raw
-    masked = session_common.mask_json(event.evidence_raw) if is_json else session_common.mask_secrets(event.evidence_raw)
-    result["evidence"] = session_common.shorten_masked(masked, session_common.MAX_EVIDENCE_CHARS, queries)[0]
+    masked = session_masking.mask_json(event.evidence_raw) if is_json else session_masking.mask_secrets(event.evidence_raw)
+    result["evidence"] = session_masking.shorten_masked(masked, session_masking.MAX_EVIDENCE_CHARS, queries)[0]
     return result
 
 
