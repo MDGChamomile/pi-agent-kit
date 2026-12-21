@@ -325,12 +325,13 @@ class SessionSearchTests(unittest.TestCase):
                 message("e1", None, "2026-08-14T00:00:00Z", "user", raw),
             ])
             flags = ("--query", "distant", "--query", "한글 needle")
-            with patch.object(session_masking, "mask_and_shorten", wraps=session_masking.mask_and_shorten) as shorten:
+            with patch.object(session_masking, "shorten_masked", wraps=session_masking.shorten_masked) as shorten:
                 summary = session_search.aggregate(self.args(root, root, *flags), now=self.NOW)
                 shorten.assert_not_called()
-            result = session_search.aggregate(self.args(
-                root, root, *flags, "--include-evidence"
-            ), now=self.NOW)
+                result = session_search.aggregate(self.args(
+                    root, root, *flags, "--include-evidence"
+                ), now=self.NOW)
+                shorten.assert_called_once()
             no_match = session_search.aggregate(self.args(
                 root, root, *flags, "--query", "absent", "--include-evidence"
             ), now=self.NOW)

@@ -54,12 +54,6 @@ def mask_secrets(value: str) -> str:
     return value
 
 
-def mask_and_shorten(
-    value: str, limit: int = MAX_EVIDENCE_CHARS, queries: Iterable[str] = (),
-) -> str:
-    return mask_and_shorten_with_metadata(value, limit, queries)[0]
-
-
 def mask_and_shorten_with_metadata(
     value: str, limit: int = MAX_EVIDENCE_CHARS, queries: Iterable[str] = (),
 ) -> tuple[str, bool]:
