@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, updates]
   pull_request:
+    # "edited" reruns pr-base when only the target branch changes.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read

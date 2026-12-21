@@ -38,6 +38,13 @@ class SelectionTests(unittest.TestCase):
         invoked = set(re.findall(r"check\.py ([\w -]+)", workflow))
         self.assertEqual({group for line in invoked for group in line.split()}, set(GROUPS))
 
+    def test_retargeting_a_pr_reruns_the_base_check(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        events = re.search(r"^  pull_request:\n(?:    #.*\n)*    types: \[([^\]]+)\]", workflow, re.M)
+        self.assertIsNotNone(events)
+        self.assertLessEqual({"opened", "synchronize", "reopened", "edited"}, set(events[1].split(", ")))
+        self.assertIn("github.base_ref == 'main'", workflow.split("  pr-base:\n", 1)[1])
+
 
 if __name__ == "__main__":
     unittest.main()
