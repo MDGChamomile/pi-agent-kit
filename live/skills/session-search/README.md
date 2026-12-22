@@ -226,7 +226,7 @@ In `summary`:
 - `matched_sessions` is the overall matching-file count, not a per-tool distribution.
 - `tool_errors` counts matching error events per tool. `tool_error_sessions` counts the session files with at least one such event, so repeated failures of one tool in one file count once.
 - Tool names are case-insensitive. Files with identical session IDs count separately; branches, copies, and retries are not deduplicated into inferred bugs or tasks.
-- Role, tool, and skill keys are identifiers only: letters, digits, `_`, `-`, and inner `.`, plus inner spaces for skills, up to 64 characters for roles and skills and 128 for tools after case folding. Any other recorded name, such as one containing a path or an `sk-` or `pk-` key, is counted under `unknown`, together with a name that is literally `unknown`. Filters still compare the recorded name. This keeps paths and free text out of the default output; it cannot recognize every sensitive value that looks like an identifier, or a skill name made of ordinary words.
+- Role, tool, and skill keys are identifiers only: letters, digits, `_`, `-`, and inner `.`, plus inner spaces for skills, up to 64 characters for roles and skills and 128 for tools after case folding. Any other recorded name, such as one containing a path or an `sk-` or `pk-` key or a GitHub token, is counted under `unknown`, together with a name that is literally `unknown`. Filters still compare the recorded name. This keeps paths and free text out of the default output; it cannot recognize every sensitive value that looks like an identifier, or a skill name made of ordinary words.
 
 `--error` also counts assistant failures with empty content. Their `errorMessage` text is searchable alongside any partial response, under the same evidence and masking rules.
 
@@ -241,7 +241,10 @@ Masking covers:
 - an Authorization name and its `<scheme> <credential>` value as two quoted arguments or a pair, as in `headers.set(...)`;
 - an unquoted `auth: <scheme> <credential>` value or assignment, as a whole, including a quoted credential or a parameter list;
 - a secret-named field inside or right below another one, such as `password:` under `auth:`. Its label can be hidden as well;
-- in tool-call evidence, decoded argument strings and secret-named fields, before JSON escaping.
+- the value after a secret-named command option, as in `--password <value>`, and the password of `-u <user>:<password>`;
+- GitHub tokens and `sk-`/`pk-` keys without a label;
+- the value recorded beside a secret name, as in `{"name": "Password", "value": "..."}`. In text, `value` must directly follow the name;
+- in tool-call evidence, decoded argument strings, secret-named fields, and `[name, value]` pairs in header lists, before JSON escaping.
 
 Role, tool, and skill names in results are masked and shortened the same way. Local paths and session identifiers are shown as recorded.
 
