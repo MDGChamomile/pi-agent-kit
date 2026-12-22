@@ -15,6 +15,7 @@ RECALL_SCRIPT = SCRIPTS / "session_recall.py"
 sys.path.insert(0, str(SCRIPTS))
 
 import session_common
+import session_continuation
 import session_events
 import session_masking
 import session_search
