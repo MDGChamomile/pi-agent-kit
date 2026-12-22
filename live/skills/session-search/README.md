@@ -240,6 +240,7 @@ Masking covers:
 - complete Authorization and Cookie/Set-Cookie header values. An Authorization value is masked up to the quote that closes a quoted argument, or otherwise to the end of its line and any deeper-indented or shell line continuation, so text later on the same line can be hidden too;
 - an Authorization name and its `<scheme> <credential>` value as two quoted arguments or a pair, as in `headers.set(...)`;
 - an unquoted `auth: <scheme> <credential>` value or assignment, as a whole, including a quoted credential or a parameter list;
+- a secret-named field inside or right below another one, such as `password:` under `auth:`. Its label can be hidden as well;
 - in tool-call evidence, decoded argument strings and secret-named fields, before JSON escaping.
 
 Role, tool, and skill names in results are masked and shortened the same way. Local paths and session identifiers are shown as recorded.
