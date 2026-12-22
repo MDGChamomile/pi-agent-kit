@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
-import binascii
 import hashlib
 import json
 import sys
@@ -15,7 +13,9 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 import session_common
+import session_continuation
 import session_masking
+from session_continuation import Continuation
 
 DEFAULT_CANDIDATE_LIMIT = 10
 MAX_CANDIDATE_LIMIT = 50
@@ -306,6 +306,29 @@ def window_ranges(
     return ranges[window_start:next_start], len(ranges) > next_start
 
 
+def window_messages(
+    messages: list[RecallMessage], terms: tuple[str, ...], evidence_budget: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """Return masked excerpts until the next one would exceed evidence_budget, and their total length."""
+    items: list[dict[str, Any]] = []
+    evidence_chars = 0
+    for message in messages:
+        evidence, text_truncated = session_masking.mask_and_shorten_with_metadata(
+            message.text, limit=MAX_MESSAGE_CHARS, queries=terms
+        )
+        if evidence_chars + len(evidence) > evidence_budget:
+            break
+        evidence_chars += len(evidence)
+        items.append({
+            "role": message.role,
+            "timestamp": session_common.format_timestamp(message.timestamp),
+            "evidence": evidence,
+            "text_truncated": text_truncated,
+            "matches_term": bool(matching_terms(message.text, terms)),
+        })
+    return items, evidence_chars
+
+
 def recall_windows(
     messages: list[RecallMessage], terms: tuple[str, ...], window_start: int = 0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
@@ -313,47 +336,25 @@ def recall_windows(
     ranges, has_more_windows = window_ranges(len(messages), hits, window_start)
     windows_truncated = has_more_windows
     windows: list[dict[str, Any]] = []
-    returned_bounds: list[tuple[int, int]] = []
     evidence_chars = 0
     represented_hits = 0
     previous_end = 0
 
     for start, end in ranges:
-        items: list[dict[str, Any]] = []
-        for index in range(start, end):
-            message = messages[index]
-            evidence, text_truncated = session_masking.mask_and_shorten_with_metadata(
-                message.text, limit=MAX_MESSAGE_CHARS, queries=terms
-            )
-            if evidence_chars + len(evidence) > MAX_TOTAL_EVIDENCE_CHARS:
-                windows_truncated = True
-                break
-            evidence_chars += len(evidence)
-            items.append({
-                "role": message.role,
-                "timestamp": session_common.format_timestamp(message.timestamp),
-                "evidence": evidence,
-                "text_truncated": text_truncated,
-                "matches_term": index in hits,
-            })
-        if not items:
+        items, chars = window_messages(messages[start:end], terms, MAX_TOTAL_EVIDENCE_CHARS - evidence_chars)
+        if items:
+            omitted = start - previous_end
+            if windows:
+                windows[-1]["messages_omitted_after"] = omitted
+            windows.append({"messages_omitted_before": omitted, "messages": items, "messages_omitted_after": 0})
+            previous_end = start + len(items)
+            evidence_chars += chars
+            represented_hits += sum(item["matches_term"] for item in items)
+        if len(items) < end - start:
+            windows_truncated = True
             break
-        actual_end = start + len(items)
-        represented_hits += sum(1 for hit in hits if start <= hit < actual_end)
-        windows.append({
-            "messages_omitted_before": start - previous_end,
-            "messages": items,
-            "messages_omitted_after": 0,
-        })
-        returned_bounds.append((start, actual_end))
-        previous_end = actual_end
-        if actual_end < end:
-            break
-
-    for index, window in enumerate(windows):
-        _start, actual_end = returned_bounds[index]
-        next_start = returned_bounds[index + 1][0] if index + 1 < len(returned_bounds) else len(messages)
-        window["messages_omitted_after"] = max(0, next_start - actual_end)
+    if windows:
+        windows[-1]["messages_omitted_after"] = len(messages) - previous_end
 
     return windows, {
         "matching_messages": len(hits),
@@ -435,63 +436,8 @@ def find_output(args: argparse.Namespace, now: datetime | None = None) -> dict[s
     }
 
 
-def continuation_digest(value: Any) -> str:
-    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8", "surrogatepass",
-    )
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def continuation_scope(
-    args: argparse.Namespace, terms: tuple[str, ...], reference_time: datetime,
-    time_range: session_common.TimeRange,
-) -> str:
-    return continuation_digest({
-        **time_range.view(),
-        "root": session_common.argument_path(args.sessions_root),
-        "cwd": None if args.all_projects else session_common.argument_path(args.cwd),
-        "all_projects": args.all_projects,
-        "include_current": args.include_current,
-        "excluded_current": session_common.CurrentSessionExclusion(args.include_current).current,
-        "days": args.days,
-        "terms": sorted(terms),
-        "reference_time": reference_time.isoformat(),
-    })
-
-
-def continuation_candidate(candidate: Candidate, scope: str) -> str:
-    # A one-way digest, not an encoded path or a globally reusable message hash.
-    return continuation_digest([scope, str(candidate.path), candidate.message_fingerprint])
-
-
-def encode_continuation(reference_time: datetime, scope: str, candidate: str, offset: int) -> str:
-    cursor = [1, reference_time.isoformat(), scope, candidate, offset]
-    return base64.urlsafe_b64encode(
-        json.dumps(cursor, separators=(",", ":")).encode("utf-8")
-    ).decode("ascii")
-
-
-def decode_continuation(token: str) -> tuple[datetime, str, str, int]:
-    try:
-        if len(token) > 512:
-            raise ValueError
-        raw = base64.b64decode(token.encode("ascii"), altchars=b"-_", validate=True)
-        value = json.loads(raw)
-        if not isinstance(value, list) or len(value) != 5 or type(value[0]) is not int or value[0] != 1:
-            raise ValueError
-        _, timestamp, scope, candidate, offset = value
-        reference_time = session_common.parse_timestamp(timestamp)
-        if reference_time is None or timestamp != reference_time.isoformat():
-            raise ValueError
-        if any(not isinstance(digest, str) or len(digest) != 64
-               or any(char not in "0123456789abcdef" for char in digest)
-               for digest in (scope, candidate)):
-            raise ValueError
-        if type(offset) is not int or offset <= 0 or offset > 2**31 or offset % MAX_WINDOWS:
-            raise ValueError
-        return reference_time, scope, candidate, offset
-    except (ValueError, TypeError, UnicodeError, binascii.Error, RecursionError) as error:
-        raise session_common.InvalidArgumentError("continuation is invalid") from error
+def candidate_digest(candidate: Candidate, scope: str) -> str:
+    return session_continuation.continuation_candidate(scope, candidate.path, candidate.message_fingerprint)
 
 
 def select_candidate(
@@ -500,7 +446,7 @@ def select_candidate(
     if expected_candidate is not None:
         selected = [
             (rank, candidate) for rank, candidate in enumerate(candidates, 1)
-            if continuation_candidate(candidate, scope) == expected_candidate
+            if candidate_digest(candidate, scope) == expected_candidate
         ]
         if len(selected) != 1:
             raise CandidateNotFoundError
@@ -510,58 +456,57 @@ def select_candidate(
     return candidate_rank, candidates[candidate_rank - 1]
 
 
-def recall_output(args: argparse.Namespace, now: datetime | None = None) -> dict[str, Any]:
-    terms = normalize_terms(args.term)
-    if args.candidate_rank < 1 or args.candidate_rank > MAX_CANDIDATE_LIMIT:
-        raise session_common.InvalidArgumentError("candidate rank is invalid")
-    reference_time = session_common.as_utc(now or datetime.now(timezone.utc))
-    window_start = 0
-    expected_candidate = None
-    expected_scope = None
-    if args.continuation is not None:
-        reference_time, expected_scope, expected_candidate, window_start = decode_continuation(args.continuation)
-    time_range = session_common.time_range_for_args(args, reference_time)
-    scope = continuation_scope(args, terms, reference_time, time_range)
-    if expected_scope is not None and scope != expected_scope:
-        raise session_common.InvalidArgumentError("continuation scope changed")
-    candidates, scan_summary, warnings = scan_candidates(args, terms, time_range)
-    selected_rank, candidate = select_candidate(candidates, args.candidate_rank, scope, expected_candidate)
+def reread_candidate(
+    args: argparse.Namespace, candidate: Candidate, terms: tuple[str, ...],
+    time_range: session_common.TimeRange, warnings: session_common.WarningCollector,
+) -> list[RecallMessage]:
+    """Read the selected session again and return its in-range messages, unless it changed since ranking."""
     loaded = read_active_messages(
-        candidate.path,
-        session_common.argument_path(args.cwd),
-        args.all_projects,
-        warnings,
+        candidate.path, session_common.argument_path(args.cwd), args.all_projects, warnings,
     )
     if loaded is None:
         raise CandidateNotFoundError
     messages, _scanned = loaded
     eligible: list[RecallMessage] = []
-    refreshed = candidate_for_messages(
-        candidate.path, messages, terms, time_range, eligible=eligible,
-    )
-    if refreshed != candidate:
+    if candidate_for_messages(candidate.path, messages, terms, time_range, eligible=eligible) != candidate:
         raise CandidateNotFoundError
+    return eligible
 
-    windows, evidence_summary, has_more = recall_windows(eligible, terms, window_start)
+
+def recall_output(args: argparse.Namespace, now: datetime | None = None) -> dict[str, Any]:
+    terms = normalize_terms(args.term)
+    if args.candidate_rank < 1 or args.candidate_rank > MAX_CANDIDATE_LIMIT:
+        raise session_common.InvalidArgumentError("candidate rank is invalid")
+    page = Continuation.decode(args.continuation, MAX_WINDOWS) if args.continuation is not None else None
+    reference_time = page.reference_time if page else session_common.as_utc(now or datetime.now(timezone.utc))
+    window_start = page.offset if page else 0
+    time_range = session_common.time_range_for_args(args, reference_time)
+    scope = session_continuation.continuation_scope(args, terms, reference_time, time_range)
+    if page and scope != page.scope:
+        raise session_common.InvalidArgumentError("continuation scope changed")
+
+    candidates, scan_summary, warnings = scan_candidates(args, terms, time_range)
+    selected_rank, candidate = select_candidate(
+        candidates, args.candidate_rank, scope, page.candidate if page else None,
+    )
+    messages = reread_candidate(args, candidate, terms, time_range, warnings)
+    windows, evidence_summary, has_more = recall_windows(messages, terms, window_start)
     if not windows:
         raise CandidateNotFoundError
-    next_continuation = None
-    if has_more:
-        next_continuation = encode_continuation(
-            reference_time, scope, continuation_candidate(candidate, scope), window_start + MAX_WINDOWS,
-        )
-    summary = {
-        **scan_summary,
-        "selected_candidate_rank": selected_rank,
-        **evidence_summary,
-    }
+    next_page = Continuation(
+        reference_time, scope, candidate_digest(candidate, scope), window_start + MAX_WINDOWS,
+    ) if has_more else None
     return {
         "status": "ok",
         "mode": "recall",
         "evidence_included": True,
-        "next_continuation": next_continuation,
+        "next_continuation": next_page.encode() if next_page else None,
         "scope": scope_view(args, time_range),
-        "summary": summary,
+        "summary": {
+            **scan_summary,
+            "selected_candidate_rank": selected_rank,
+            **evidence_summary,
+        },
         "results": windows,
         "warnings": warnings.output(False),
     }

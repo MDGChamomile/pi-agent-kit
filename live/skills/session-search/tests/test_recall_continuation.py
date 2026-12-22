@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from support import cli_args, header, message, session_common, session_recall, write_session
+from support import cli_args, header, message, session_common, session_continuation, session_recall, write_session
 
 
 class RecallContinuationTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class RecallContinuationTests(unittest.TestCase):
         token = self.token()
         for selection in (None, token):
             with self.subTest(continuation=selection is not None), patch.object(
-                session_recall, "continuation_scope", wraps=session_recall.continuation_scope,
+                session_continuation, "continuation_scope", wraps=session_continuation.continuation_scope,
             ) as scope, patch.object(
                 session_recall, "matching_indices", wraps=session_recall.matching_indices,
             ) as hits, patch.object(

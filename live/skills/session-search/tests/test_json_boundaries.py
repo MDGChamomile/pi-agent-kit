@@ -11,7 +11,9 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from support import RECALL_SCRIPT, SEARCH_SCRIPT, header, message, session_common, session_recall, write_session
+from support import (
+    RECALL_SCRIPT, SEARCH_SCRIPT, header, message, session_common, session_continuation, session_recall, write_session,
+)
 
 STAMP = "2026-08-14T00:00:00Z"
 # The C JSON decoder can accept depths above Python's recursion limit.
@@ -112,7 +114,7 @@ class JsonBoundaryTests(unittest.TestCase):
             for text in texts
         }
         self.assertEqual(len(fingerprints), len(texts))
-        self.assertEqual(len({session_recall.continuation_digest(text) for text in texts}), len(texts))
+        self.assertEqual(len({session_continuation.continuation_digest(text) for text in texts}), len(texts))
 
     def test_existing_unicode_fingerprints_and_continuation_digests_are_unchanged(self):
         text = "한글 😀"
@@ -122,7 +124,7 @@ class JsonBoundaryTests(unittest.TestCase):
             session_recall.RecallMessage("0", session_common.parse_timestamp(STAMP), "user", text),
         ]), expected)
         expected = hashlib.sha256(json.dumps(text, ensure_ascii=False).encode("utf-8")).hexdigest()
-        self.assertEqual(session_recall.continuation_digest(text), expected)
+        self.assertEqual(session_continuation.continuation_digest(text), expected)
 
     def assert_body_value_is_isolated(self, value, *, rejected=True):
         self.write([message("0", None, STAMP, "user", "needle valid")])
