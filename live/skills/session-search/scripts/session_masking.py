@@ -7,12 +7,15 @@ import re
 from typing import Any, Iterable
 
 MAX_EVIDENCE_CHARS = 300
-SECRET_NAME = r"(?:api[_-]?key|access[_-]?token|auth(?:orization)?|(?:set-)?cookie|password|passwd|secret|token)"
+SECRET_NAME = (
+    r"(?:api[_-]?key|(?:secret|private)[_-]?(?:access[_-]?)?key|access[_-]?token|auth(?:orization)?"
+    r"|(?:set-)?cookie|password|passwd|secret|token)"
+)
 SECRET_FIELD_RE = re.compile(SECRET_NAME + r"\Z", re.I)
 SECRET_FIELD = SECRET_NAME + r"""(?:\\*["'])?\s*[:=]\s*"""
 AUTH_NAME = r"(?:(?:proxy|x(?:-[a-z0-9]+)*)-)?authorization"
 AUTH_HEADER = AUTH_NAME + r"[ \t]*:[ \t]*"
-API_KEY_RE = re.compile(r"\b(?:sk|pk)-[A-Za-z0-9_-]{12,}\b")
+API_KEY_RE = re.compile(r"\b(?:(?:sk|pk)-[A-Za-z0-9_-]{12,}|(?:gh[opsur]|github_pat)_[A-Za-z0-9_]{20,})\b")
 PRIVATE_KEY_RE = re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY-----.*?-----END [^-\n]*PRIVATE KEY-----", re.I | re.S)
 
 
@@ -25,6 +28,8 @@ def _parameter(group: str) -> str:
     return rf"""[\w-]+[ \t]*=[ \t]*(?:{_quoted(group)}|[^\s,;"'\\]*)"""
 
 
+# One shell word without quotes. It can hold escaped symbols, but ends before a literal \n.
+SHELL_WORD = r"""(?:\\[^\sa-z"'\\]|[^\s"'\\])+"""
 ESCAPED_QUOTED = _quoted("quote", r"""\\+["']""")
 # <name>=<value> pairs. After a comma or semicolon, an item can also be a bare value.
 PARAMETER_LIST = (
@@ -77,6 +82,19 @@ MASK_RULES: tuple[re.Pattern[str], ...] = (
         rf"""(?P<label>{SECRET_FIELD})(?=(?P<value>"(?:\\.|[^"\\])*(?:"|\\?\Z)|'(?:\\.|[^'\\])*(?:'|\\?\Z)"""
         rf"""|(?:(?!{SECRET_FIELD})[^"'\s,;}}])+))""", re.I | re.S,
     ),
+    # A record of a name and its value, as in header lists, form fields and environment lists.
+    re.compile(
+        rf"""(?P<label>(?P<key>\\*["'])(?:name|key)(?P=key)\s*:\s*(?P=key)[^"'\\]*{SECRET_NAME}(?P=key)\s*,"""
+        rf"""\s*(?P=key)value(?P=key)\s*:\s*){_quoted("quote")}""", re.I,
+    ),
+    # Command options: --password <value>, and the password of -u <user>:<password>.
+    re.compile(
+        rf"""(?P<label>(?<![\w-])--(?:[a-z0-9]+-)*{SECRET_NAME}[ \t]+)(?:{_quoted("quote")}|(?![<>|&;-]){SHELL_WORD})""", re.I,
+    ),
+    re.compile(
+        r"""(?P<label>(?<![\w-])(?:-u|--user)(?:[ \t]+|=)(?P<quote>\\*["'])?(?=[^\s:]*[a-z])[^\s:"'\\]+:(?!//))"""
+        rf"""(?(quote)(?:(?!(?<!\\)(?P=quote))[^\r\n])+|{SHELL_WORD})""", re.I,
+    ),
     re.compile(r"(?P<label>[?&](?:api[_-]?key|access[_-]?token|auth|password|secret|token)=)[^&#\s]+", re.I),
     re.compile(r"(?P<label>https?://)[^\s/@:]+:[^\s/@]+(?=@)", re.I),
     PRIVATE_KEY_RE,
@@ -113,8 +131,23 @@ def mask_and_shorten_with_metadata(
 
 def mask_json(serialized: str) -> str:
     """Mask decoded strings and secret-named fields without rescanning escaped JSON as text."""
+    def is_secret(name: Any) -> bool:
+        return isinstance(name, str) and SECRET_FIELD_RE.search(name) is not None
+
     def redact_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        return {key: "[REDACTED]" if SECRET_FIELD_RE.search(key) else value for key, value in pairs}
+        # The name can also be a value itself: {"name": ..., "value": ...} or a [name, value] header.
+        secret_record = any(key.lower() in ("name", "key") and is_secret(value) for key, value in pairs)
+        fields = {}
+        for key, value in pairs:
+            if is_secret(key) or secret_record and key.lower() == "value":
+                value = "[REDACTED]"
+            elif key.lower().endswith("headers") and isinstance(value, list):
+                value = [
+                    [item[0], "[REDACTED]"] if isinstance(item, list) and len(item) == 2 and is_secret(item[0]) else item
+                    for item in value
+                ]
+            fields[key] = value
+        return fields
 
     masked = re.sub(
         r'"(?:\\.|[^"\\])*"',

@@ -166,6 +166,54 @@ class MaskingTests(unittest.TestCase):
             "api_key": "[REDACTED]", "token": "[REDACTED]", "password": "[REDACTED]", "max_tokens": 7,
         })
 
+    def test_a_value_recorded_beside_its_secret_name_is_masked(self):
+        headers = [["Authorization", "Token FAKE"], ["Proxy-Authorization", "ApiKey FAKE"], ["Cookie", "a=FAKE"],
+                   ["Set-Cookie", "a=FAKE"], ["Accept", "visible"]]
+        arguments = {
+            "headers": headers,
+            "extraHTTPHeaders": [{"name": "Authorization", "value": "Token FAKE"}, {"key": "Accept", "value": "visible"}],
+            "fields": [{"name": "Password", "type": "textbox", "value": "FAKE"}, {"name": "City", "value": "visible"}],
+            "allowed": [["Authorization", "visible"]],
+            "names": ["Authorization", "visible"],
+        }
+        self.assertEqual(json.loads(session_masking.mask_json(json.dumps(arguments))), {
+            "headers": [[name, "[REDACTED]"] for name, _ in headers[:4]] + [["Accept", "visible"]],
+            "extraHTTPHeaders": [{"name": "Authorization", "value": "[REDACTED]"}, {"key": "Accept", "value": "visible"}],
+            "fields": [{"name": "Password", "type": "textbox", "value": "[REDACTED]"}, {"name": "City", "value": "visible"}],
+            "allowed": [["Authorization", "visible"]],
+            "names": ["Authorization", "visible"],
+        })
+        cases = (
+            ('{"name": "Cookie", "value": "a=FAKE"}, visible', '{"name": "Cookie", "value": [REDACTED]}, visible'),
+            (r'{\"key\":\"DB_PASSWORD\",\"value\":\"FAKE\"}', r'{\"key\":\"DB_PASSWORD\",\"value\":[REDACTED]}'),
+            ('{"name": "Accept", "value": "visible"}', '{"name": "Accept", "value": "visible"}'),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(session_masking.mask_secrets(raw), expected)
+
+    def test_command_options_and_common_keys_are_masked(self):
+        cases = (
+            ('mysql --password FAKE visible', 'mysql --password [REDACTED] visible'),
+            ("x --db-password 'FAKE one' visible", 'x --db-password [REDACTED] visible'),
+            ('x --no-auth --visible', 'x --no-auth --visible'),
+            ('x --token\nvisible --max-tokens 10', 'x --token\nvisible --max-tokens 10'),
+            ('curl -u user:FAKE https://visible', 'curl -u user:[REDACTED] https://visible'),
+            ('curl --user "user:FAKE one" https://visible', 'curl --user "user:[REDACTED]" https://visible'),
+            (r'curl -u user:FAKE\$FAKE https://visible', 'curl -u user:[REDACTED] https://visible'),
+            (r'curl -u "user:FAKE\"FAKE" https://visible', 'curl -u "user:[REDACTED]" https://visible'),
+            (r'mysql --password FAKE\$FAKE\nvisible', r'mysql --password [REDACTED]\nvisible'),
+            ('docker run -u 1000:1000 visible', 'docker run -u 1000:1000 visible'),
+            ('git push -u origin a:b', 'git push -u origin a:b'),
+            ('aws_secret_access_key = FAKE', 'aws_secret_access_key = [REDACTED]'),
+            ('PRIVATE_KEY=FAKE visible', 'PRIVATE_KEY=[REDACTED] visible'),
+            ('ghp_' + 'FAKE' * 9 + ' visible', '[REDACTED_KEY] visible'),
+            ('github_pat_' + 'FAKE_' * 9 + ' visible', '[REDACTED_KEY] visible'),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(session_masking.mask_secrets(raw), expected)
+
     def test_private_key_url_credentials_and_boundary_secret_are_masked(self):
         raw = (
             "https://alice:correct-horse@example.test/path "

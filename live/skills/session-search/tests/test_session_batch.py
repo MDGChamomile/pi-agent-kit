@@ -200,7 +200,7 @@ class SessionBatchTests(unittest.TestCase):
                 self.assertEqual(session_search.summary_key(name, 64), "unknown")
         self.assertEqual(session_search.summary_key("My Skill", 64, spaces=True), "my skill")
         # Key shapes that evidence masking knows are never identifiers.
-        for name in ("sk-FAKEFAKEFAKEFAKE", "PK-fakefakefakefake", "use sk-FAKEFAKEFAKEFAKE"):
+        for name in ("sk-FAKEFAKEFAKEFAKE", "PK-fakefakefakefake", "ghp_" + "FAKE" * 9, "use sk-FAKEFAKEFAKEFAKE"):
             with self.subTest(name=name):
                 self.assertEqual(session_search.summary_key(name, 64, spaces=True), "unknown")
         self.assertEqual(session_search.summary_key("sk-learn", 64), "sk-learn")
