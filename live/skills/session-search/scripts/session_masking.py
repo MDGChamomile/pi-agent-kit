@@ -9,71 +9,98 @@ from typing import Any, Iterable
 MAX_EVIDENCE_CHARS = 300
 SECRET_NAME = r"(?:api[_-]?key|access[_-]?token|auth(?:orization)?|(?:set-)?cookie|password|passwd|secret|token)"
 SECRET_FIELD_RE = re.compile(SECRET_NAME + r"\Z", re.I)
-SECRET_LABEL = SECRET_NAME + r"""\\*["']?\s*[:=]"""
+SECRET_FIELD = SECRET_NAME + r"""(?:\\*["'])?\s*[:=]\s*"""
 AUTH_NAME = r"(?:(?:proxy|x(?:-[a-z0-9]+)*)-)?authorization"
 AUTH_HEADER = AUTH_NAME + r"[ \t]*:[ \t]*"
-# One quoted value, ending at the same delimiter or at the end of the input. In malformed text
-# it stops before a secret name whose value opens with that delimiter.
-QUOTED = rf"""(?P<quote>\\*["'])(?:(?!(?<!\\)(?P=quote)|{SECRET_LABEL}\s*(?P=quote))[\s\S])*(?P=quote)?"""
 API_KEY_RE = re.compile(r"\b(?:sk|pk)-[A-Za-z0-9_-]{12,}\b")
+PRIVATE_KEY_RE = re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY-----.*?-----END [^-\n]*PRIVATE KEY-----", re.I | re.S)
 
-MASK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY-----.*?-----END [^-\n]*PRIVATE KEY-----", re.I | re.S), "[REDACTED_PRIVATE_KEY]"),
-    # Authorization headers are masked by their boundary, never by scheme syntax: up to the
-    # delimiter that opened a quoted argument, or else to the end of the logical line. A quoted
-    # argument also continues after a shell line continuation.
-    (re.compile(rf"""(?<!\\)(\\*["'`])({AUTH_HEADER})(?=[ \t]*\S|\r?\n[ \t]+\S)(?:(?!(?<!\\)\1)[^\r\n]|\r?\n[ \t]+|(?<=\\)\r?\n)+""", re.I), r"\1\2[REDACTED]"),
-    # Only lines indented deeper than the header continue it, so YAML siblings stay visible.
-    # A value that starts below its label is "<scheme> <credential>" on one line or on two.
-    (re.compile(
-        rf"""^([ \t]*)({AUTH_HEADER})(?![ \t"'])(?:[^\r\n]+|\r?\n\1[ \t]+[\w-]+(?:[ \t]+[^\r\n]+|[ \t]*(?=\r?\n\1[ \t]+\S)))"""
-        r"""(?:\r?\n\1[ \t]+[^\r\n]*)*""",
-        re.I | re.M,
-    ), r"\1\2[REDACTED]"),
-    (re.compile(rf"""(?:(?<![\w"'`-])|(?<=\\[nrt]))({AUTH_HEADER})(?![ \t"'])[^\r\n]+""", re.I), r"\1[REDACTED]"),
-    # The name and "<scheme> <credential>" as two quoted arguments or a pair.
-    (re.compile(
-        rf"""(?<!\\)((?P<name>\\*["']){AUTH_NAME}(?P=name)\s*,\s*)(?=\\*["'][a-z][\w-]*[ \t]+[^\s"'\\]){QUOTED}""", re.I,
-    ), r"\1[REDACTED]"),
-    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.I), r"\1 [REDACTED]"),
-    (re.compile(r"(?i)(https?://)([^\s/@:]+):([^\s/@]+)@"), r"\1[REDACTED]@"),
-    # Header values can contain several cookies and folded continuation lines.
-    (re.compile(r"(?im)(?<![\w-])((?:set-cookie|cookie)[ \t]*:[ \t]*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*"), r"\1[REDACTED]"),
-    # Other unquoted "<scheme> <credential>" values: auth: token ..., an .env assignment, or a
-    # value below its label. A comma-separated parameter list, as in Digest, is masked with the
-    # rest of its last line. Outside that list, every form stops before a secret name, so that
-    # the rules below still mask its value.
-    (re.compile(
-        r"""((?:auth["']?\s*[:=]|(?<![a-z])authorization["']?\s*:|authorization["']?\s*=)\s*)[a-z][\w-]*[ \t]+"""
-        rf"""(?![:=]\s)(?:(?![\w-]*{SECRET_LABEL})(?=[\w-]+[ \t]*=)"""
-        rf"""(?:[\w-]+[ \t]*=[ \t]*(?:{QUOTED}|(?:(?!{SECRET_LABEL})[^\s,"'\\])+)(?:[ \t]*,\s*(?=[\w-]+[ \t]*=))?)*(?:(?!{SECRET_LABEL})[^\r\n])*"""
-        rf"""|(?P<value>\\*["'])(?:(?!(?<!\\)(?P=value)|{SECRET_LABEL})[\s\S])+(?:(?P=value)|\Z)"""
-        rf"""|(?:(?!{SECRET_LABEL})[^\s"'`])+)""", re.I,
-    ), r"\1[REDACTED]"),
-    # JSON or shell text inside another JSON string: \"password\": \"...\" and password=\"...\".
-    # The value ends at the same escaped delimiter; deeper escapes belong to the value.
-    (re.compile(
-        rf"""({SECRET_NAME}(?:\\*["'])?\s*[:=]\s*)(\\+["'])(?:(?!(?<!\\)\2).)*(?:\2|\Z)""", re.I | re.S,
-    ), r"\1[REDACTED]"),
-    (re.compile(rf"""({SECRET_NAME}\\+["']\s*[:=]\s*)(?!\[REDACTED\])[^\s"'\\,;}}\]]+""", re.I), r"\1[REDACTED]"),
-    # Quoted values may contain whitespace, separators, and escaped quotes.
-    # An unterminated quoted value is masked through the end of the input.
-    (re.compile(
-        rf'''(["']?{SECRET_NAME}["']?\s*[:=]\s*)'''
-        # Keep the closing delimiter or secret name that follows a value masked above.
-        rf'''(?:\[REDACTED\](?=[`\\]|{SECRET_LABEL})'''
-        r'''|"(?:\\.|[^"\\])*(?:"|\\?$)|'(?:\\.|[^'\\])*(?:'|\\?$)|[^"'\s,;}]+)''',
-        re.I | re.S,
-    ), r"\1[REDACTED]"),
-    (re.compile(r"(?i)([?&](?:api[_-]?key|access[_-]?token|auth|password|secret|token)=)[^&#\s]+"), r"\1[REDACTED]"),
-    (API_KEY_RE, "[REDACTED_KEY]"),
+
+def _quoted(group: str, delimiter: str = r"""\\*["']""") -> str:
+    """Match one quoted value up to the same, equally escaped delimiter or the end of the input."""
+    return rf"(?P<{group}>{delimiter})(?:(?!(?<!\\)(?P={group}))[\s\S])*(?:(?P={group})|\Z)"
+
+
+def _parameter(group: str) -> str:
+    return rf"""[\w-]+[ \t]*=[ \t]*(?:{_quoted(group)}|[^\s,;"'\\]*)"""
+
+
+ESCAPED_QUOTED = _quoted("quote", r"""\\+["']""")
+# <name>=<value> pairs. After a comma or semicolon, an item can also be a bare value.
+PARAMETER_LIST = (
+    rf"""{_parameter("first")}(?:(?:[ \t]*[,;]\s*|[ \t]+){_parameter("next")}"""
+    rf"""|[ \t]*[,;][ \t]*(?:{_quoted("item")}|[^\s,;"'\\]*))*"""
 )
+
+# Every rule searches the original text, so rules cannot hide text from each other and their
+# order does not matter. A rule masks its "value" group, or else everything after its "label".
+MASK_RULES: tuple[re.Pattern[str], ...] = (
+    # Authorization headers are masked by their boundary, never by scheme syntax.
+    # A quoted argument ends at its delimiter. It continues after a fold or a shell line continuation.
+    re.compile(
+        rf"""(?P<label>(?<!\\)(?P<quote>\\*["'`]){AUTH_HEADER})(?=[ \t]*\S|\r?\n[ \t]+\S)"""
+        r"""(?:(?!(?<!\\)(?P=quote))[^\r\n]|\r?\n[ \t]+|(?<=\\)\r?\n)+""", re.I,
+    ),
+    # An unquoted shell argument can continue on the next line, up to the first unescaped space.
+    re.compile(rf"(?P<label>(?<![\w-]){AUTH_NAME}:)(?:\\\r?\n|\\.|[^\s\\])+", re.I),
+    # A header on its own line includes the lines indented deeper, so YAML siblings stay visible.
+    # A value that starts below its label is "<scheme> <credential>" on one line or on two.
+    re.compile(
+        rf"""^(?P<label>(?P<indent>[ \t]*){AUTH_HEADER})(?![ \t"'])"""
+        r"""(?:[^\r\n]+|\r?\n(?P=indent)[ \t]+[\w-]+(?:[ \t]+[^\r\n]+|[ \t]*(?=\r?\n(?P=indent)[ \t]+\S)))"""
+        r"""(?:\r?\n(?P=indent)[ \t]+[^\r\n]*)*""", re.I | re.M,
+    ),
+    # Any other unquoted header ends with its line.
+    re.compile(rf"""(?P<label>(?:(?<![\w"'`-])|(?<=\\[nrt])){AUTH_HEADER})(?![ \t"'])[^\r\n]+""", re.I),
+    # The name and "<scheme> <credential>" as two quoted arguments or a pair.
+    re.compile(
+        rf"""(?P<label>(?<!\\)(?P<name>\\*["']){AUTH_NAME}(?P=name)\s*,\s*)"""
+        rf"""(?=\\*["']\s*[a-z][\w-]*[ \t]+\S){_quoted("quote")}""", re.I,
+    ),
+    # Other unquoted "<scheme> <credential>" values: auth: token ..., an .env assignment, or a value
+    # below its label. The credential is a parameter list, a quoted value, or one word.
+    re.compile(
+        r"""(?P<label>(?:auth["']?\s*[:=]|(?<![a-z])authorization["']?\s*:|authorization["']?\s*=)\s*)"""
+        r"""[a-z][\w-]*[ \t]+(?![:=]\s)"""
+        rf"""(?:{PARAMETER_LIST}|{_quoted("whole")}|[^\s"'`]+)""", re.I,
+    ),
+    re.compile(r"(?P<label>\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+", re.I),
+    # Cookie headers can contain several cookies and folded continuation lines.
+    re.compile(r"(?P<label>(?<![\w-])(?:set-cookie|cookie)[ \t]*:[ \t]*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*", re.I),
+    # Secret-named fields: a quoted value, which may span lines, or one word up to the next field.
+    # The value is only looked at, so a field inside or right after it is found as well: auth: above
+    # password: x, or a closing quote taken for an opening one, as in "Password: " password="x y".
+    # The first two rules cover escaped text: \"password\": \"...\" and password=\"...\".
+    re.compile(rf"(?P<label>{SECRET_FIELD})(?=(?P<value>{ESCAPED_QUOTED}))", re.I),
+    re.compile(rf"""(?P<label>{SECRET_NAME}\\+["']\s*[:=]\s*)[^\s"'\\,;}}\]]+""", re.I),
+    re.compile(
+        rf"""(?P<label>{SECRET_FIELD})(?=(?P<value>"(?:\\.|[^"\\])*(?:"|\\?\Z)|'(?:\\.|[^'\\])*(?:'|\\?\Z)"""
+        rf"""|(?:(?!{SECRET_FIELD})[^"'\s,;}}])+))""", re.I | re.S,
+    ),
+    re.compile(r"(?P<label>[?&](?:api[_-]?key|access[_-]?token|auth|password|secret|token)=)[^&#\s]+", re.I),
+    re.compile(r"(?P<label>https?://)[^\s/@:]+:[^\s/@]+(?=@)", re.I),
+    PRIVATE_KEY_RE,
+    API_KEY_RE,
+)
+MARKERS = {PRIVATE_KEY_RE: "[REDACTED_PRIVATE_KEY]", API_KEY_RE: "[REDACTED_KEY]"}
 
 
 def mask_secrets(value: str) -> str:
-    for pattern, replacement in MASK_PATTERNS:
-        value = pattern.sub(replacement, value)
-    return value
+    """Replace the union of everything that any rule finds."""
+    spans: list[tuple[int, int, str]] = []
+    for rule in MASK_RULES:
+        for match in rule.finditer(value):
+            start = match.end("label") if "label" in rule.groupindex else match.start()
+            end = match.end("value") if "value" in rule.groupindex else match.end()
+            if start < end:
+                spans.append((start, end, MARKERS.get(rule, "[REDACTED]")))
+    parts: list[str] = []
+    masked_to = -1
+    for start, end, marker in sorted(spans):
+        if start > masked_to:
+            parts += [value[max(masked_to, 0):start], marker]
+        masked_to = max(masked_to, end)
+    return "".join(parts) + value[max(masked_to, 0):]
 
 
 def mask_and_shorten_with_metadata(

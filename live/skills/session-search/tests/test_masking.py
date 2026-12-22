@@ -74,11 +74,15 @@ class MaskingTests(unittest.TestCase):
             ("curl -H 'Authorization: Token\\\r\n FAKE' https://x", "curl -H 'Authorization: [REDACTED]' https://x"),
             ('Authorization:\n  Token\n  FAKE\nAccept: x', 'Authorization:[REDACTED]\nAccept: x'),
             ('Authorization:\r\n\tToken\r\n\tFAKE\r\nAccept: x', 'Authorization:[REDACTED]\r\nAccept: x'),
+            # An unquoted shell argument can continue on the next line, up to the first unescaped space.
+            ('curl -H Authorization:Token\\ FAKE\\\nFAKE https://x -v', 'curl -H Authorization:[REDACTED] https://x -v'),
             ('authorization:\n  mode: x\n  other: visible', 'authorization:\n  [REDACTED] x\n  other: visible'),
             # Name and value as two arguments or as a pair.
             ('h.set("Authorization", "Token FAKE") // visible', 'h.set("Authorization", [REDACTED]) // visible'),
             ("[['proxy-authorization','Digest a=\"FAKE\"'], 'visible']", "[['proxy-authorization',[REDACTED]], 'visible']"),
             (r'{\"js\": \"h.set(\\\"Authorization\\\", \\\"Token FAKE\\\")\"}', r'{\"js\": \"h.set(\\\"Authorization\\\", [REDACTED])\"}'),
+            ('h.set("Authorization", " Token FAKE"); // visible', 'h.set("Authorization", [REDACTED]); // visible'),
+            ("h.set('Authorization', 'Token \"FAKE\"'); // visible", "h.set('Authorization', [REDACTED]); // visible"),
             ('allow: ["Authorization", "Content-Type"]', 'allow: ["Authorization", "Content-Type"]'),
             ('preauthorization: reason visible', 'preauthorization: [REDACTED] visible'),
         )
@@ -101,23 +105,41 @@ class MaskingTests(unittest.TestCase):
             ('proxy_auth = Token\tFAKE\nvisible', 'proxy_auth = [REDACTED]\nvisible'),
             ('auth: Digest a="u", response = "FAKE"\nvisible', 'auth: [REDACTED]\nvisible'),
             ('Authorization:\n\ntoken FAKE\nvisible', 'Authorization:\n\n[REDACTED]\nvisible'),
-            ('auth: enabled password: "FAKE one" visible', 'auth: [REDACTED] password: [REDACTED] visible'),
-            ('auth: enabled ;password: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
-            ('auth: token FAKE,password: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
-            (r'auth: token FAKE\npassword: FAKE visible', 'auth: [REDACTED]password: [REDACTED] visible'),
+            ('auth: enabled password: "FAKE one" visible', 'auth: [REDACTED] [REDACTED] visible'),
+            ('auth: enabled ;password: FAKE visible', 'auth: [REDACTED] [REDACTED] visible'),
+            ('auth: token FAKE,password: FAKE visible', 'auth: [REDACTED] [REDACTED] visible'),
+            (r'auth: token FAKE\npassword: FAKE visible', 'auth: [REDACTED] [REDACTED] visible'),
             ('auth: Token "FAKE one" visible', 'auth: [REDACTED] visible'),
             ("AUTHORIZATION=Token 'FAKE one' visible", 'AUTHORIZATION=[REDACTED] visible'),
             ('auth: Token "FAKE', 'auth: [REDACTED]'),
             (r'auth: Token \"FAKE one\" visible', 'auth: [REDACTED] visible'),
-            ('auth: ok " password="FAKE"', 'auth: [REDACTED] " password=[REDACTED]'),
+            ('auth: ok " password="FAKE"', 'auth: [REDACTED]'),
             ('auth: Digest username="u", password="FAKE", response="FAKE"\nvisible', 'auth: [REDACTED]\nvisible'),
             (r'auth: Digest a=\"u\", password=\"FAKE\", response=\"FAKE\"', 'auth: [REDACTED]'),
             ('auth: Digest a=1,\n  password="FAKE\nFAKE",\n  response="FAKE"\nvisible', 'auth: [REDACTED]\nvisible'),
             ('Authorization:\n\nDigest a=1, password="FAKE\nFAKE', 'Authorization:\n\n[REDACTED]'),
-            ('auth: Digest a=1 password="FAKE\nFAKE" visible', 'auth: [REDACTED]password=[REDACTED] visible'),
+            ('auth: Digest a=1 password="FAKE\nFAKE" visible', 'auth: [REDACTED] visible'),
+            ('auth: OAuth oauth_token="FAKE", oauth_signature="FAKE" visible', 'auth: [REDACTED] visible'),
+            ("curl -H 'auth: Digest a=\"FAKE\"; b = \"FAKE\"' visible", "curl -H 'auth: [REDACTED]' visible"),
             ('feat(auth): visible words by author: visible', 'feat(auth): visible words by author: visible'),
             ('AUTHORIZATION="Token FAKE" visible', 'AUTHORIZATION=[REDACTED] visible'),
             ('if authorization == "x": pass', 'if authorization =[REDACTED] "x": pass'),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(session_masking.mask_secrets(raw), expected)
+
+    def test_a_secret_stays_masked_where_another_rule_ends_inside_it(self):
+        cases = (
+            ('Authorization:\n  Digest\n  password="FAKE\nFAKE"\nAccept: x', 'Authorization:[REDACTED]\nAccept: x'),
+            ('Authorization:\n  Digest\n  password="FAKE\n  FAKE"\nAccept: x', 'Authorization:[REDACTED]\nAccept: x'),
+            ('Cookie: a=1; token="FAKE\nFAKE" visible', 'Cookie: [REDACTED] visible'),
+            ('Authorization: Digest a=1, password="FAKE\nFAKE" visible', 'Authorization: [REDACTED] visible'),
+            ('password="FAKE https://u:FAKE@host FAKE" visible', 'password=[REDACTED] visible'),
+            ('auth:\n  password: "FAKE one"\n  user: visible', 'auth:\n  password: [REDACTED]\n  user: visible'),
+            ('auth:\n  db_password: FAKE\n  user: visible', 'auth:\n  [REDACTED]password: [REDACTED]\n  user: visible'),
+            # The quote that closes a prompt or an empty header is not an opening quote.
+            ('read -p "Password: " x; password="FAKE one" visible', 'read -p "Password: [REDACTED] visible'),
         )
         for raw, expected in cases:
             with self.subTest(raw=raw):
