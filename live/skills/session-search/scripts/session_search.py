@@ -72,22 +72,27 @@ def event_matches(event: Event, filters: EventFilters) -> bool:
     return True
 
 
+def _shown_name(name: str) -> str:
+    # Recorded names are free text. Mask and shorten them like the evidence beside them.
+    return session_masking.mask_and_shorten_with_metadata(name)[0]
+
+
 def result_view(event: Event, queries: Iterable[str] = ()) -> dict[str, Any]:
     result: dict[str, Any] = {
         "session_id": event.session_id,
         "file": event.file,
         "timestamp": event.timestamp,
         "entry_id": event.entry_id,
-        "role": event.role,
+        "role": _shown_name(event.role),
         "event": event.kind,
-        "tool_name": event.tool_name,
+        "tool_name": None if event.tool_name is None else _shown_name(event.tool_name),
         "is_error": event.is_error,
         "on_latest_leaf": event.on_latest_leaf,
     }
     if event.direct_skills:
-        result["direct_skills"] = event.direct_skills
+        result["direct_skills"] = [_shown_name(name) for name in event.direct_skills]
     if event.skill_file_read:
-        result["skill_file_read"] = event.skill_file_read
+        result["skill_file_read"] = _shown_name(event.skill_file_read)
     # Call evidence is JSON, or empty when the arguments were not usable. Search stays raw.
     is_json = event.kind in ("tool_call", "skill_file_read") and event.evidence_raw
     masked = session_masking.mask_json(event.evidence_raw) if is_json else session_masking.mask_secrets(event.evidence_raw)
@@ -170,7 +175,7 @@ def summary_key(name: str, limit: int, *, spaces: bool = False) -> str:
     is_mark = [unicodedata.category(char).startswith("M") for char in key]
     valid = 0 < len(key) <= limit and not is_mark[0] and key.strip(" .") == key and all(
         char.isalnum() or char in "_-." or (spaces and char == " ") or mark for char, mark in zip(key, is_mark)
-    )
+    ) and not session_masking.API_KEY_RE.search(key)
     return key if valid else "unknown"
 
 
@@ -224,7 +229,7 @@ class EventAggregation:
                 self._retain(event, timestamp)
 
     def _count_tool(self, event: Event) -> None:
-        if not event.tool_name:
+        if event.tool_name is None:
             return
         tool_key = summary_key(event.tool_name, MAX_TOOL_KEY_CHARS)
         if event.kind in {"tool_call", "skill_file_read"}:
