@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from support import (
-    SEARCH_SCRIPT as SCRIPT, cli_args, fixture_tree, header, message, session_common, session_search,
+    SEARCH_SCRIPT as SCRIPT, cli_args, fixture_tree, header, message, session_common, session_events, session_search,
     skill_envelope, write_session,
 )
 
@@ -72,7 +72,7 @@ class SessionBatchTests(unittest.TestCase):
 
             with patch.dict(os.environ, {'PI_SESSION_FILE': str(current)}), \
                     patch.object(session_common, 'open_session_file', counted_open), \
-                    patch.object(session_search, 'events_for_entry', wraps=session_search.events_for_entry) as events:
+                    patch.object(session_events, 'events_for_entry', wraps=session_events.events_for_entry) as events:
                 result = self.batch(root, project, [{}, {'query': ['failure']}, {'skill': ['alpha']}])
             self.assertEqual(opens, {primary: 1, other: 1})
             self.assertEqual(events.call_count, result['summary']['entries_eligible'])
