@@ -84,7 +84,7 @@ MASK_RULES: tuple[re.Pattern[str], ...] = (
     ),
     # A record of a name and its value, as in header lists, form fields and environment lists.
     re.compile(
-        rf"""(?P<label>(?P<key>\\*["'])(?:name|key)(?P=key)\s*:\s*(?P=key)[^"'\\]*{SECRET_NAME}(?P=key)\s*,"""
+        rf"""(?P<label>(?<!\\)(?P<key>\\*["'])(?:name|key)(?P=key)\s*:\s*(?P=key)[^"'\\]*{SECRET_NAME}(?P=key)\s*,"""
         rf"""\s*(?P=key)value(?P=key)\s*:\s*){_quoted("quote")}""", re.I,
     ),
     # Command options: --password <value>, and the password of -u <user>:<password>.

@@ -1,5 +1,6 @@
 """Evidence is masked in full before it is normalized and shortened."""
 import json
+import time
 import unittest
 
 from support import session_masking
@@ -191,6 +192,12 @@ class MaskingTests(unittest.TestCase):
         for raw, expected in cases:
             with self.subTest(raw=raw):
                 self.assertEqual(session_masking.mask_secrets(raw), expected)
+
+    def test_a_long_run_of_backslashes_takes_linear_time(self):
+        # Linear work takes about 30 ms. A rule that restarts at every backslash takes seconds.
+        started = time.perf_counter()
+        session_masking.mask_secrets("\\" * 32768)
+        self.assertLess(time.perf_counter() - started, 1)
 
     def test_command_options_and_common_keys_are_masked(self):
         cases = (
