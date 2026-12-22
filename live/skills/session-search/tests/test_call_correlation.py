@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from support import cli_args, header, message, session_search, skill_envelope, write_session
+from support import cli_args, header, message, session_events, session_search, skill_envelope, write_session
 
 STAMP = "2026-08-14T00:00:00Z"
 
@@ -36,7 +36,7 @@ class CallCorrelationTests(unittest.TestCase):
         ])
         for version in (1, 3):
             with self.subTest(version=version), patch.object(
-                session_search, "skill_read_name", wraps=session_search.skill_read_name,
+                session_events, "skill_read_name", wraps=session_events.skill_read_name,
             ) as classify:
                 summary = self.aggregate([first, result("ar", "a")], version)["summary"]
             self.assertEqual(classify.call_count, 3)
@@ -115,7 +115,7 @@ class CallCorrelationTests(unittest.TestCase):
             def get(self, key, default=None):
                 raise AssertionError("An unknown call ID must not traverse the history")
 
-        self.assertEqual(session_search.skill_read_calls_for_result(
+        self.assertEqual(session_events.skill_read_calls_for_result(
             result("ar", "a"), {"other-id": {"a": "alpha"}}, UnreadHistory(),
         ), {})
 

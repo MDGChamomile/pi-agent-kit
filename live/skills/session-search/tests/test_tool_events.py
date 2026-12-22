@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from support import header, message, nested_entry, session_search, write_session
+from support import header, message, nested_entry, session_events, session_search, write_session
 
 
 class ToolEventTests(unittest.TestCase):
@@ -25,11 +25,11 @@ class ToolEventTests(unittest.TestCase):
                     result = message("result", "call", "2026-09-29T00:00:00Z", "toolResult", "result text",
                                      toolCallId="tool", toolName=name, isError=status == "error")
                     nested = nested_entry([{**call, "status": status, "error": "result text"}])
-                    direct_events = session_search.events_for_entry(direct, *session)
-                    skills = session_search.LinearSkillState("")
+                    direct_events = session_events.events_for_entry(direct, *session)
+                    skills = session_events.LinearSkillState("")
                     skills.skill_reads_by_call_id = {"tool": read_skill} if read_skill else {}
-                    result_events = session_search.events_for_entry(result, *session, skills)
-                    nested_events = session_search.events_for_entry(nested, *session)
+                    result_events = session_events.events_for_entry(result, *session, skills)
+                    nested_events = session_events.events_for_entry(nested, *session)
                     call_kind = "skill_file_read" if read_skill else "tool_call"
                     result_kind = "tool_error" if status == "error" else "tool_result"
                     cases = [
@@ -39,7 +39,7 @@ class ToolEventTests(unittest.TestCase):
                         (nested_events[2], "result", "toolResult", result_kind, "result text", status == "error"),
                     ]
                     for event, entry_id, role, kind, text, is_error in cases:
-                        self.assertEqual(event, session_search.Event(
+                        self.assertEqual(event, session_events.Event(
                             session_id="session", file="session.jsonl", timestamp="2026-09-29T00:00:00Z",
                             entry_id=entry_id, role=role, kind=kind, tool_name=name, is_error=is_error,
                             direct_skills=[], skill_file_read=read_skill,
@@ -61,7 +61,7 @@ class ToolEventTests(unittest.TestCase):
                 call = {"type": "toolCall", "id": "inner", "name": "bash", "status": "unfinished", **fields}
                 direct = message("call", None, "2026-09-29T00:00:00Z", "assistant", [call])
                 for entry, index, expected in [(direct, 0, direct_text), (nested_entry([call]), 1, nested_text)]:
-                    event = session_search.events_for_entry(entry, "session", "session.jsonl")[index]
+                    event = session_events.events_for_entry(entry, "session", "session.jsonl")[index]
                     self.assertEqual(event.evidence_raw, expected)
                     self.assertEqual(event.searchable, "bash" + ("\n" + expected if expected else ""))
 
@@ -69,9 +69,9 @@ class ToolEventTests(unittest.TestCase):
         call = {"type": "toolCall", "id": "inner", "name": "read",
                 "arguments": {"path": "/skills/alpha/SKILL.md"}, "status": "unfinished"}
         direct = message("call", None, "2026-09-29T00:00:00Z", "assistant", [call])
-        with patch.object(session_search.json, "dumps", side_effect=AssertionError("serialized")):
+        with patch.object(session_events.json, "dumps", side_effect=AssertionError("serialized")):
             for entry, index in [(direct, 0), (nested_entry([call]), 1)]:
-                event = session_search.events_for_entry(entry, "session", "session.jsonl", include_arguments=False)[index]
+                event = session_events.events_for_entry(entry, "session", "session.jsonl", include_arguments=False)[index]
                 self.assertEqual(event.evidence_raw, "")
                 self.assertEqual(event.searchable, "read\nalpha")
                 self.assertEqual(event.skill_file_read, "alpha")

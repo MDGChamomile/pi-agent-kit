@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from support import cli_args, header, message, session_search, skill_envelope, write_session
+from support import cli_args, header, message, session_events, session_search, skill_envelope, write_session
 
 
 class SkillLocationTests(unittest.TestCase):
@@ -22,8 +22,8 @@ class SkillLocationTests(unittest.TestCase):
         ]
         for path, cwd, expected in cases:
             with self.subTest(path=path):
-                self.assertEqual(session_search.skill_read_name("read", {"path": path}, cwd=cwd), expected)
-                self.assertIsNone(session_search.skill_read_name("bash", {"path": path}, cwd=cwd))
+                self.assertEqual(session_events.skill_read_name("read", {"path": path}, cwd=cwd), expected)
+                self.assertIsNone(session_events.skill_read_name("bash", {"path": path}, cwd=cwd))
 
     def test_recorded_name_overrides_folder_and_keeps_outcomes_correlated(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -63,9 +63,9 @@ class SkillLocationTests(unittest.TestCase):
         ]:
             identities = {}
             entry = message("m1", None, "2026-08-01T00:00:00Z", role, text)
-            identities = session_search.record_skill_identity(entry, identities, "/project")
+            identities = session_events.record_skill_identity(entry, identities, "/project")
             self.assertEqual(identities, {})
-            self.assertEqual(session_search.skill_read_name("read", {"path": "/custom/folder/SKILL.md"}, identities), "folder")
+            self.assertEqual(session_events.skill_read_name("read", {"path": "/custom/folder/SKILL.md"}, identities), "folder")
 
     def test_identity_follows_ancestry_not_sibling_file_order(self):
         for version in (1, 2, 3):
@@ -100,8 +100,8 @@ class SkillLocationTests(unittest.TestCase):
 
     def test_recorded_alias_is_lexical_and_does_not_access_disk(self):
         identities = {"C:/custom/alias/SKILL.md": "declared"}
-        self.assertEqual(session_search.skill_read_name("read", {"path": r"C:\custom\alias\SKILL.md"}, identities), "declared")
-        self.assertEqual(session_search.skill_read_name("read", {"path": "./alias/SKILL.md"}, identities, "C:/custom"), "declared")
+        self.assertEqual(session_events.skill_read_name("read", {"path": r"C:\custom\alias\SKILL.md"}, identities), "declared")
+        self.assertEqual(session_events.skill_read_name("read", {"path": "./alias/SKILL.md"}, identities, "C:/custom"), "declared")
 
 
 if __name__ == "__main__":
