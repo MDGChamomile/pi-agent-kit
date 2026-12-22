@@ -6,8 +6,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from support import RECALL_SCRIPT, SEARCH_SCRIPT, cli_args, cli_argv, header, message, run_mode, write_session
+from support import (
+    RECALL_SCRIPT, SEARCH_SCRIPT, cli_args, cli_argv, header, message, run_mode, session_common, write_session,
+)
 
 
 class SessionOpenTests(unittest.TestCase):
@@ -35,6 +38,24 @@ class SessionOpenTests(unittest.TestCase):
         self.assertEqual(output["results"][0]["file"], str(alias))
         self.assertTrue(output["results"][0]["on_latest_leaf"])
         self.assertEqual(output["warnings"]["items"], [{"kind": "invalid_json_line", "path": str(alias)}])
+
+    def test_alias_changed_after_discovery_still_reads_the_discovered_target(self):
+        for marker in ("APPROVED", "LATER"):
+            self.write(self.root / f"{marker}.data", marker)
+        alias = self.root / "alias.jsonl"
+        alias.symlink_to(self.root / "APPROVED.data")
+        discover = session_common.discover_session_files
+
+        def discover_then_swap(*args, **kwargs):
+            files = discover(*args, **kwargs)
+            alias.unlink()
+            alias.symlink_to(self.root / "LATER.data")
+            return files
+
+        with patch.object(session_common, "discover_session_files", discover_then_swap):
+            output = run_mode("aggregate", cli_args("aggregate", self.root, self.project, "--include-evidence"), self.now)
+        self.assertEqual(output["results"][0]["file"], str(alias))
+        self.assertEqual(output["results"][0]["evidence"], "needle APPROVED")
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires a POSIX FIFO")
     def test_named_pipe_without_writer_never_blocks_a_session_command(self):

@@ -331,7 +331,7 @@ class SessionSearchTests(unittest.TestCase):
                 result = session_search.aggregate(self.args(
                     root, root, *flags, "--include-evidence"
                 ), now=self.NOW)
-                shorten.assert_called_once()
+                shorten.assert_called()
             no_match = session_search.aggregate(self.args(
                 root, root, *flags, "--query", "absent", "--include-evidence"
             ), now=self.NOW)

@@ -124,7 +124,7 @@ If Pi uses `--session-dir` or the `sessionDir` setting in `settings.json`, pass 
 
 `--all-projects` selects all projects within that directory, not other storage locations.
 
-- **Links:** file symlinks are followed only when their targets resolve inside the directory, and aliases of one file count once. Nested directory symlinks are not followed, but the root itself may be a directory symlink. Aggregate evidence and warnings show the path found during discovery, including an alias.
+- **Links:** file symlinks are followed only when their targets resolve inside the directory, and aliases of one file count once. Nested directory symlinks are not followed, but the root itself may be a directory symlink. Aggregate evidence and warnings show the path found during discovery, including an alias; reads use the target it resolved to at that time.
 - **Copies:** separate copies, including files with the same session ID, and hard links remain separate files.
 - **File types:** only regular files are read, so a FIFO cannot stall the scan.
 - **Failures:** a missing or non-directory root, or a directory traversal failure, returns `SESSION_STORAGE_UNAVAILABLE` rather than a partial summary. An empty directory is valid. For individual files, see [warnings and partial reads](#warnings-and-partial-reads).
@@ -226,7 +226,7 @@ In `summary`:
 - `matched_sessions` is the overall matching-file count, not a per-tool distribution.
 - `tool_errors` counts matching error events per tool. `tool_error_sessions` counts the session files with at least one such event, so repeated failures of one tool in one file count once.
 - Tool names are case-insensitive. Files with identical session IDs count separately; branches, copies, and retries are not deduplicated into inferred bugs or tasks.
-- Role, tool, and skill keys are identifiers only: letters, digits, `_`, `-`, and inner `.`, plus inner spaces for skills, up to 64 characters for roles and skills and 128 for tools after case folding. Any other recorded name, such as one containing a path, is counted under `unknown`, together with a name that is literally `unknown`. Filters still compare the recorded name. This keeps paths and free text out of the default output; it cannot recognize a sensitive value that looks like an identifier.
+- Role, tool, and skill keys are identifiers only: letters, digits, `_`, `-`, and inner `.`, plus inner spaces for skills, up to 64 characters for roles and skills and 128 for tools after case folding. Any other recorded name, such as one containing a path or an `sk-` or `pk-` key, is counted under `unknown`, together with a name that is literally `unknown`. Filters still compare the recorded name. This keeps paths and free text out of the default output; it cannot recognize every sensitive value that looks like an identifier, or a skill name made of ordinary words.
 
 `--error` also counts assistant failures with empty content. Their `errorMessage` text is searchable alongside any partial response, under the same evidence and masking rules.
 
@@ -237,9 +237,12 @@ Each aggregate snippet stays within 300 characters, including omission markers. 
 Masking covers:
 
 - common quoted credentials, including spaces, escaped quotes, and JSON nested in a JSON string;
-- complete Authorization and Cookie/Set-Cookie header values. An Authorization value is masked up to the quote that closes a quoted argument, or otherwise to the end of its line and any deeper-indented continuation, so text later on the same line can be hidden too;
-- an unquoted `auth: <scheme> <credential>` value or assignment, as a whole;
+- complete Authorization and Cookie/Set-Cookie header values. An Authorization value is masked up to the quote that closes a quoted argument, or otherwise to the end of its line and any deeper-indented or shell line continuation, so text later on the same line can be hidden too;
+- an Authorization name and its `<scheme> <credential>` value as two quoted arguments or a pair, as in `headers.set(...)`;
+- an unquoted `auth: <scheme> <credential>` value or assignment, as a whole, including a quoted credential or a parameter list;
 - in tool-call evidence, decoded argument strings and secret-named fields, before JSON escaping.
+
+Role, tool, and skill names in results are masked and shortened the same way. Local paths and session identifiers are shown as recorded.
 
 Matching always uses the full original text and arguments. For long text, the window centers on the earliest query occurrence that is still visible, regardless of query order; matching there ignores case and collapses query whitespace. Distant AND terms need not all appear in it. If no query is visible, for example because it was masked or matched only tool metadata, or none was supplied, the snippet starts at the beginning of the masked text.
 

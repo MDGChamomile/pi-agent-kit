@@ -199,6 +199,50 @@ class SessionBatchTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(session_search.summary_key(name, 64), "unknown")
         self.assertEqual(session_search.summary_key("My Skill", 64, spaces=True), "my skill")
+        # Key shapes that evidence masking knows are never identifiers.
+        for name in ("sk-FAKEFAKEFAKEFAKE", "PK-fakefakefakefake", "use sk-FAKEFAKEFAKEFAKE"):
+            with self.subTest(name=name):
+                self.assertEqual(session_search.summary_key(name, 64, spaces=True), "unknown")
+        self.assertEqual(session_search.summary_key("sk-learn", 64), "sk-learn")
+
+    def test_tool_events_with_an_empty_name_are_counted_as_unknown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            write_session(root / "session.jsonl", header("s", root), [
+                message("call", None, "2026-08-14T00:00:00Z", "assistant", [
+                    {"type": "text", "text": "plain"}, {"type": "toolCall", "id": "c", "name": "", "arguments": {}},
+                ]),
+                message("result", "call", "2026-08-14T00:00:00Z", "toolResult", "boom", toolCallId="c", toolName="", isError=True),
+            ])
+            single = session_search.aggregate(self.args(root, root), now=self.NOW)["summary"]
+            batch = self.batch(root, root, [{}])["batches"][0]["summary"]
+        for summary in (single, batch):
+            self.assertEqual(summary["tool_calls"], {"unknown": 1})
+            self.assertEqual(summary["tool_errors"], {"unknown": 1})
+            self.assertEqual(summary["tool_error_sessions"], {"unknown": 1})
+
+    def test_result_names_are_masked_like_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            write_session(root / "session.jsonl", header("s", root), [
+                message("skill", None, "2026-08-14T00:00:00Z", "user", skill_envelope("token=FAKE_SKILL", "/s/SKILL.md")),
+                message("named", "skill", "2026-08-14T00:00:00Z", "user", skill_envelope("My Skill", "/m/SKILL.md")),
+                message("call", "named", "2026-08-14T00:00:00Z", "assistant", [
+                    {"type": "toolCall", "id": "a", "name": "Authorization: Token FAKE_TOOL", "arguments": {}},
+                    {"type": "toolCall", "id": "b", "name": "sk-FAKEFAKEFAKEFAKE", "arguments": {}},
+                    {"type": "toolCall", "id": "c", "name": "Read", "arguments": {"path": "/s/SKILL.md"}},
+                    {"type": "toolCall", "id": "d", "name": "mcp__Server.tool", "arguments": {}},
+                ]),
+            ])
+            output = session_search.aggregate(self.args(root, root, "--include-evidence"), now=self.NOW)
+            flags = ["--tool", "Authorization: Token FAKE_TOOL"]
+            by_name = session_search.aggregate(self.args(root, root, *flags), now=self.NOW)
+        self.assertNotIn("fake", json.dumps(output).casefold())
+        self.assertEqual({item["tool_name"] for item in output["results"]},
+                         {None, "Authorization: [REDACTED]", "[REDACTED_KEY]", "Read", "mcp__Server.tool"})
+        self.assertIn(["My Skill"], [item.get("direct_skills") for item in output["results"]])
+        # Filters still compare the recorded name.
+        self.assertEqual(by_name["summary"]["matched_events"], 1)
 
 
 if __name__ == '__main__':
