@@ -89,11 +89,12 @@ MASK_RULES: tuple[re.Pattern[str], ...] = (
     ),
     # Command options: --password <value>, and the password of -u <user>:<password>.
     re.compile(
-        rf"""(?P<label>(?<![\w-])--(?:[a-z0-9]+-)*{SECRET_NAME}[ \t]+)(?:{_quoted("quote")}|(?![<>|&;-]){SHELL_WORD})""", re.I,
+        rf"""(?P<label>(?<![\w-])--(?:[a-z0-9]+-)*{SECRET_NAME}[ \t]+)(?:\$?{_quoted("quote")}|(?![<>|&;-]){SHELL_WORD})""", re.I,
     ),
     re.compile(
         r"""(?P<label>(?<![\w-])(?:-u|--user)(?:[ \t]+|=)(?P<quote>\\*["'])?(?=[^\s:]*[a-z])[^\s:"'\\]+:(?!//))"""
-        rf"""(?(quote)(?:(?!(?<!\\)(?P=quote))[^\r\n])+|{SHELL_WORD})""", re.I,
+        r"""(?(quote)(?:(?!(?<!\\)(?P=quote))[^\r\n])+"""
+        rf"""|(?:\$?(?P<inner>\\*["'])(?=\S)(?:(?!(?<!\\)(?P=inner))[^\r\n])+(?P=inner)?|{SHELL_WORD}))""", re.I,
     ),
     re.compile(r"(?P<label>[?&](?:api[_-]?key|access[_-]?token|auth|password|secret|token)=)[^&#\s]+", re.I),
     re.compile(r"(?P<label>https?://)[^\s/@:]+:[^\s/@]+(?=@)", re.I),
