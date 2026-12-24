@@ -19,7 +19,7 @@ const OPENROUTER_ATTRIBUTION_HEADERS = {
 } as const;
 
 /** Add the same gated OpenRouter app attribution as Pi's normal request path. */
-export function withOpenRouterAttribution(
+function withOpenRouterAttribution(
   model: { provider: string; baseUrl: string },
   telemetryEnabled: boolean,
   headers: Record<string, string> | undefined,
