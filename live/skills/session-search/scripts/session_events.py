@@ -112,6 +112,14 @@ def _call_event(
     return _tool_event(entry_event, "skill_file_read" if read_skill else "tool_call", tool_name, arguments_text, read_skill)
 
 
+def _result_event(
+    entry_event: EntryEvent, tool_name: str, text: str, read_skill: str | None, *, is_error: bool,
+) -> Event:
+    return _tool_event(
+        entry_event, "tool_error" if is_error else "tool_result", tool_name, text, read_skill, is_error=is_error,
+    )
+
+
 @dataclass(frozen=True)
 class DirectToolCall:
     call_id: str | None
@@ -184,10 +192,7 @@ def _nested_call_events(
         if status != "unfinished":
             error = call.get("error")
             error_text = error if isinstance(error, str) else ""
-            events.append(_tool_event(
-                entry_event, "tool_error" if status == "error" else "tool_result",
-                name, error_text, read_skill, is_error=status == "error",
-            ))
+            events.append(_result_event(entry_event, name, error_text, read_skill, is_error=status == "error"))
     return events
 
 
@@ -234,9 +239,8 @@ def events_for_entry(
             if isinstance(tool_call_id, str) and skill_reads_by_call_id is not None
             else None
         )
-        events.append(_tool_event(
-            entry_event, "tool_error" if message.get("isError") else "tool_result",
-            tool_name, session_common.text_content(message.get("content")), read_skill,
+        events.append(_result_event(
+            entry_event, tool_name, session_common.text_content(message.get("content")), read_skill,
             is_error=bool(message.get("isError", False)),
         ))
         events.extend(_nested_call_events(entry_event, message, names_by_path, cwd, include_arguments=include_arguments))
