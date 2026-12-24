@@ -103,6 +103,10 @@ def _tool_event(
     )
 
 
+# Every kind that _call_event produces.
+CALL_KINDS = ("tool_call", "skill_file_read")
+
+
 def _call_event(
     entry_event: EntryEvent, tool_name: str, arguments: Any, read_skill: str | None, *, include_arguments: bool,
 ) -> Event:

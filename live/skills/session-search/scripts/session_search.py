@@ -94,7 +94,7 @@ def result_view(event: Event, queries: Iterable[str] = ()) -> dict[str, Any]:
     if event.skill_file_read:
         result["skill_file_read"] = _shown_name(event.skill_file_read)
     # Call evidence is JSON, or empty when the arguments were not usable. Search stays raw.
-    is_json = event.kind in ("tool_call", "skill_file_read") and event.evidence_raw
+    is_json = event.kind in session_events.CALL_KINDS and event.evidence_raw
     masked = session_masking.mask_json(event.evidence_raw) if is_json else session_masking.mask_secrets(event.evidence_raw)
     result["evidence"] = session_masking.shorten_masked(masked, session_masking.MAX_EVIDENCE_CHARS, queries)[0]
     return result
@@ -232,7 +232,7 @@ class EventAggregation:
         if event.tool_name is None:
             return
         tool_key = summary_key(event.tool_name, MAX_TOOL_KEY_CHARS)
-        if event.kind in {"tool_call", "skill_file_read"}:
+        if event.kind in session_events.CALL_KINDS:
             self.counters["tool_calls"][tool_key] += 1
         if event.is_error:
             self.counters["tool_errors"][tool_key] += 1
