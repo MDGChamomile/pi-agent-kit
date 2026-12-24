@@ -56,6 +56,15 @@ def nested_entry(calls, complete=True):
     )
 
 
+def entry_events(entry: dict, session_id: str, file: str, state=None, *, include_arguments: bool = True) -> list:
+    """Events for one entry, read the way session_search reads them."""
+    state = state or session_events.LinearSkillState("")
+    calls = state.advance(entry)
+    return session_events.events_for_entry(
+        entry, session_id, file, state, include_arguments=include_arguments, direct_calls=calls,
+    )
+
+
 def cli_argv(mode: str, root: str | Path, cwd: str | Path | None, *extra: str,
              terms: Iterable[str] = ("needle",)) -> list[str]:
     """Arguments for aggregate, find, or recall; a None cwd leaves room for --all-projects."""

@@ -103,6 +103,10 @@ def _tool_event(
     )
 
 
+# Every kind that _call_event produces.
+CALL_KINDS = ("tool_call", "skill_file_read")
+
+
 def _call_event(
     entry_event: EntryEvent, tool_name: str, arguments: Any, read_skill: str | None, *, include_arguments: bool,
 ) -> Event:
@@ -110,6 +114,14 @@ def _call_event(
         json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str) if include_arguments else ""
     )
     return _tool_event(entry_event, "skill_file_read" if read_skill else "tool_call", tool_name, arguments_text, read_skill)
+
+
+def _result_event(
+    entry_event: EntryEvent, tool_name: str, text: str, read_skill: str | None, *, is_error: bool,
+) -> Event:
+    return _tool_event(
+        entry_event, "tool_error" if is_error else "tool_result", tool_name, text, read_skill, is_error=is_error,
+    )
 
 
 @dataclass(frozen=True)
@@ -120,7 +132,7 @@ class DirectToolCall:
     read_skill: str | None
 
 
-def direct_tool_calls(entry: dict[str, Any], names_by_path: dict[str, str] | None, cwd: str) -> list[DirectToolCall]:
+def direct_tool_calls(entry: dict[str, Any], names_by_path: dict[str, str], cwd: str) -> list[DirectToolCall]:
     message = entry.get("message")
     if entry.get("type") != "message" or not isinstance(message, dict) or message.get("role") != "assistant":
         return []
@@ -161,7 +173,7 @@ def _message_event(entry_event: EntryEvent, message: dict[str, Any], role: str) 
 
 
 def _nested_call_events(
-    entry_event: EntryEvent, message: dict[str, Any], names_by_path: dict[str, str] | None, cwd: str,
+    entry_event: EntryEvent, message: dict[str, Any], names_by_path: dict[str, str], cwd: str,
     *, include_arguments: bool,
 ) -> list[Event]:
     nested = message.get("nestedCalls")
@@ -184,10 +196,7 @@ def _nested_call_events(
         if status != "unfinished":
             error = call.get("error")
             error_text = error if isinstance(error, str) else ""
-            events.append(_tool_event(
-                entry_event, "tool_error" if status == "error" else "tool_result",
-                name, error_text, read_skill, is_error=status == "error",
-            ))
+            events.append(_result_event(entry_event, name, error_text, read_skill, is_error=status == "error"))
     return events
 
 
@@ -195,23 +204,20 @@ def events_for_entry(
     entry: dict[str, Any],
     session_id: str,
     file: str,
-    skills: LinearSkillState | BranchSkillState | None = None,
+    skills: LinearSkillState | BranchSkillState,
     *,
-    include_arguments: bool = True,
-    direct_calls: list[DirectToolCall] | None = None,
+    include_arguments: bool,
+    direct_calls: list[DirectToolCall],
 ) -> list[Event]:
     """Build one entry's message, tool-call, tool-result, and nested-call events.
 
-    skills is the session's skill state after advancing to this entry; without
-    it, no recorded skill identity or call correlation applies. Tool-call
-    arguments are serialized only with include_arguments, because only a query
-    or evidence can use them. direct_calls reuses already parsed calls.
+    skills is the session's skill state after advancing to this entry, and
+    direct_calls is what that advance returned. Tool-call arguments are
+    serialized only with include_arguments, because only a query or evidence
+    can use them.
     """
     if entry.get("type") != "message" or not isinstance(entry.get("message"), dict):
         return []
-    names_by_path = skills.names_by_path if skills else None
-    cwd = skills.cwd if skills else ""
-    skill_reads_by_call_id = skills.skill_reads_by_call_id if skills else None
     message = entry["message"]
     role = str(message.get("role", "unknown"))
     entry_event = functools.partial(
@@ -222,24 +228,19 @@ def events_for_entry(
         message_event = _message_event(entry_event, message, role)
         if message_event is not None:
             events.append(message_event)
-    if direct_calls is None:
-        direct_calls = direct_tool_calls(entry, names_by_path, cwd)
     for call in direct_calls:
         events.append(_call_event(entry_event, call.name, call.arguments, call.read_skill, include_arguments=include_arguments))
     if role == "toolResult":
         tool_name = str(message.get("toolName", "unknown"))
         tool_call_id = message.get("toolCallId")
-        read_skill = (
-            skill_reads_by_call_id.get(tool_call_id)
-            if isinstance(tool_call_id, str) and skill_reads_by_call_id is not None
-            else None
-        )
-        events.append(_tool_event(
-            entry_event, "tool_error" if message.get("isError") else "tool_result",
-            tool_name, session_common.text_content(message.get("content")), read_skill,
+        read_skill = skills.skill_reads_by_call_id.get(tool_call_id) if isinstance(tool_call_id, str) else None
+        events.append(_result_event(
+            entry_event, tool_name, session_common.text_content(message.get("content")), read_skill,
             is_error=bool(message.get("isError", False)),
         ))
-        events.extend(_nested_call_events(entry_event, message, names_by_path, cwd, include_arguments=include_arguments))
+        events.extend(_nested_call_events(
+            entry_event, message, skills.names_by_path, skills.cwd, include_arguments=include_arguments,
+        ))
     return events
 
 

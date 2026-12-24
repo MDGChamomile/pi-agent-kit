@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import cli_args, header, message, nested_entry, session_events, session_search, write_session
+from support import cli_args, entry_events, header, message, nested_entry, session_events, session_search, write_session
 
 
 SESSION = ("synthetic", "synthetic.jsonl")
@@ -15,7 +15,7 @@ class NestedCallTests(unittest.TestCase):
     def test_nested_skill_attempt_and_error_without_parent_error(self):
         call = {"id": "inner", "name": "read", "arguments": {"path": "/skills/alpha/SKILL.md"},
                 "status": "error", "error": "permission denied"}
-        events = session_events.events_for_entry(nested_entry([call]), *SESSION)
+        events = entry_events(nested_entry([call]), *SESSION)
         self.assertEqual([(e.kind, e.tool_name, e.is_error) for e in events], [
             ("tool_result", "codemode", False),
             ("skill_file_read", "read", False),
@@ -28,13 +28,13 @@ class NestedCallTests(unittest.TestCase):
         call = {"id": "inner", "name": "read", "arguments": {"path": "custom/SKILL.md"}, "status": "ok"}
         skills = session_events.LinearSkillState("/project")
         skills.names_by_path = {"/project/custom/SKILL.md": "declared"}
-        events = session_events.events_for_entry(nested_entry([call]), *SESSION, skills)
+        events = entry_events(nested_entry([call]), *SESSION, skills)
         self.assertEqual([e.skill_file_read for e in events[1:]], ["declared", "declared"])
         self.assertEqual(events[-1].kind, "tool_result")
 
     def test_unfinished_omitted_arguments_and_duplicate_ids(self):
         call = {"id": "inner", "name": "read", "argumentsBytes": 100000, "status": "unfinished"}
-        events = session_events.events_for_entry(nested_entry([call, call, None, {"status": "bad"}], False), *SESSION)
+        events = entry_events(nested_entry([call, call, None, {"status": "bad"}], False), *SESSION)
         self.assertEqual(len(events), 2)
         self.assertEqual(events[-1].kind, "tool_call")
         self.assertIsNone(events[-1].skill_file_read)
@@ -64,7 +64,7 @@ class NestedCallTests(unittest.TestCase):
 
     def test_nested_error_evidence_is_masked(self):
         entry = nested_entry([{"id": "inner", "name": "bash", "status": "error", "error": "token=PRIVATE_SECRET"}])
-        events = session_events.events_for_entry(entry, *SESSION)
+        events = entry_events(entry, *SESSION)
         evidence = session_search.result_view(events[-1], [])
         self.assertNotIn("PRIVATE_SECRET", json.dumps(evidence))
 

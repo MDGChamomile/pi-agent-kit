@@ -14,7 +14,7 @@ export const THINKING_LEVELS = [
   "xhigh",
   "max",
 ] as const;
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 export interface CompactionModelConfig {
   model: string;

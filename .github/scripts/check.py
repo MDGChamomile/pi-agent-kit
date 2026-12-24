@@ -26,8 +26,6 @@ GROUPS: dict[str, tuple[str, list[list[str]]]] = {
     "session-search": (SESSION_SEARCH, [[PY, "-B", "-m", "unittest", "discover", "-s", "tests"]]),
     "pi-compaction-model": (COMPACTION, [["bun", "run", "check"]]),
 }
-PREFIXES = {SESSION_SEARCH + "/": "session-search", COMPACTION + "/": "pi-compaction-model"}
-
 
 BASE_REFS = ("origin/updates", "upstream/updates", "updates")
 
@@ -47,10 +45,8 @@ def changed_files() -> list[str] | None:
 
 
 def select_groups(files: list[str]) -> list[str]:
-    selected = {"repo"}
-    for name in files:
-        selected.update(group for prefix, group in PREFIXES.items() if name.startswith(prefix))
-    return [group for group in GROUPS if group in selected]
+    return [group for group, (directory, _) in GROUPS.items()
+            if group == "repo" or any(name.startswith(directory + "/") for name in files)]
 
 
 def run(group: str) -> bool:

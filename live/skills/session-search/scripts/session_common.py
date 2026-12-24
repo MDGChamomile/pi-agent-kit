@@ -140,7 +140,7 @@ class WarningCollector:
 
 
 def read_session_header(handle: BinaryIO) -> dict[str, Any] | None:
-    """Decode only the header; callers retain their own scope and warning policy."""
+    """Decode only the header line; None means it is not a session header."""
     text = handle.readline().decode("utf-8")
     try:
         header = json.loads(text)
@@ -152,7 +152,7 @@ def read_session_header(handle: BinaryIO) -> dict[str, Any] | None:
 def read_session_entries(
     handle: BinaryIO, path: Path, warnings: WarningCollector,
 ) -> Iterator[dict[str, Any]]:
-    """Skip malformed JSON entries; leave I/O and decoding failures to callers."""
+    """Warn about and skip malformed JSON entries; I/O and decoding failures propagate."""
     for line in handle:
         text = line.decode("utf-8")
         try:

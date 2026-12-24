@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from support import (
-    SEARCH_SCRIPT as SCRIPT, cli_args, fixture_tree, header, message, session_common, session_events, session_masking,
+    SEARCH_SCRIPT as SCRIPT, cli_args, entry_events, fixture_tree, header, message, session_common, session_events, session_masking,
     session_search, skill_envelope, write_session,
 )
 
@@ -172,7 +172,7 @@ class SessionSearchTests(unittest.TestCase):
             for metadata in ({"stopReason": "error"}, {"isError": True}):
                 with self.subTest(content=content, metadata=metadata):
                     entry = message("e1", None, "2026-08-10T00:00:00Z", "assistant", content, **metadata)
-                    events = session_events.events_for_entry(entry, *session)
+                    events = entry_events(entry, *session)
                     self.assertEqual(len(events), 1)
                     self.assertEqual(events[0].kind, "message")
                     self.assertTrue(events[0].is_error)
@@ -248,7 +248,7 @@ class SessionSearchTests(unittest.TestCase):
                     "e1", None, "2026-08-10T00:00:00Z", "assistant", "Partial answer",
                     stopReason=stop_reason, errorMessage="Synthetic diagnostic",
                 )
-                events = session_events.events_for_entry(entry, *session)
+                events = entry_events(entry, *session)
                 self.assertEqual(len(events), 1)
                 self.assertFalse(events[0].is_error)
                 self.assertFalse(session_search.event_matches(events[0], filters))
@@ -261,7 +261,7 @@ class SessionSearchTests(unittest.TestCase):
                     "e1", None, "2026-08-10T00:00:00Z", "assistant", "Partial answer",
                     stopReason="error", errorMessage=error_message,
                 )
-                events = session_events.events_for_entry(entry, *session)
+                events = entry_events(entry, *session)
                 self.assertEqual(len(events), 1)
                 self.assertTrue(events[0].is_error)
                 self.assertEqual(events[0].searchable, "Partial answer")
@@ -288,9 +288,9 @@ class SessionSearchTests(unittest.TestCase):
         assistant_example = message("a1", None, "2026-08-10T00:00:00Z", "assistant", envelope)
         direct_user = message("u2", None, "2026-08-10T00:00:00Z", "user", envelope)
 
-        self.assertEqual(session_events.events_for_entry(generic_user, *session)[0].direct_skills, [])
-        self.assertEqual(session_events.events_for_entry(assistant_example, *session)[0].direct_skills, [])
-        self.assertEqual(session_events.events_for_entry(direct_user, *session)[0].direct_skills, ["alpha"])
+        self.assertEqual(entry_events(generic_user, *session)[0].direct_skills, [])
+        self.assertEqual(entry_events(assistant_example, *session)[0].direct_skills, [])
+        self.assertEqual(entry_events(direct_user, *session)[0].direct_skills, ["alpha"])
 
     def test_masking_happens_before_output(self):
         with fixture_tree() as (root, project_a, _, _, _, current):
